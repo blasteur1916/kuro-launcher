@@ -1358,16 +1358,40 @@ struct RecompInstalled {
 }
 
 /// Games listed in one library.json (`data_dir` resolves the player's own pictures).
+/// A recomp's picture from RecompLauncher's catalog, picked the way it does:
+/// the project's own (`project_<kind>`) first, then the game's.
+fn recomp_catalog_art(catalog: Option<&serde_json::Value>, id: &str, kind: &str) -> String {
+    let Some(entry) = catalog
+        .and_then(|c| c.get("apps"))
+        .and_then(|a| a.as_array())
+        .and_then(|apps| apps.iter().find(|a| a.get("id").and_then(|v| v.as_str()) == Some(id)))
+    else {
+        return String::new();
+    };
+    let field = |k: &str| entry.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let avatar = field("developer_avatar");
+    [format!("project_{kind}"), kind.to_string()]
+        .iter()
+        .map(|k| field(k))
+        .find(|u| !u.is_empty() && *u != avatar && u.starts_with("https://"))
+        .unwrap_or_default()
+}
+
 fn parse_recomp_library(raw: &str, data_dir: &Path) -> Vec<Game> {
     let Ok(lib) = serde_json::from_str::<RecompLibrary>(raw) else {
         return Vec::new();
     };
-    let picture = |p: &Option<PathBuf>| -> String {
-        p.as_ref()
+    // RecompLauncher's cached store catalog: each recomp's official pictures.
+    let catalog: Option<serde_json::Value> = fs::read_to_string(data_dir.join("cache").join("pc-catalog.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    let picture = |p: &Option<PathBuf>, id: &str, kind: &str| -> String {
+        let custom = p
+            .as_ref()
             .map(|p| if p.is_absolute() { p.clone() } else { data_dir.join(p) })
             .filter(|p| p.is_file())
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default()
+            .map(|p| p.to_string_lossy().to_string());
+        custom.unwrap_or_else(|| recomp_catalog_art(catalog.as_ref(), id, kind))
     };
     lib.installed
         .into_iter()
@@ -1378,7 +1402,7 @@ fn parse_recomp_library(raw: &str, data_dir: &Path) -> Vec<Game> {
             let name = if !g.game.trim().is_empty() { g.game.clone() } else { g.name.clone() };
             Game {
                 id: format!("recomp_{id}"),
-                appid: Some(id),
+                appid: Some(id.clone()),
                 name,
                 source: "recomp".to_string(),
                 size_on_disk: g.size,
@@ -1387,10 +1411,10 @@ fn parse_recomp_library(raw: &str, data_dir: &Path) -> Vec<Game> {
                 playtime_2weeks_minutes: 0,
                 exe_path: g.exe.as_ref().map(|e| g.path.join(e).to_string_lossy().to_string()),
                 install_dir: Some(g.path.to_string_lossy().to_string()),
-                hero_url: picture(&g.hero_file),
-                logo_url: picture(&g.logo_file),
-                cover_url: picture(&g.cover_file),
-                icon_url: picture(&g.icon_file),
+                hero_url: picture(&g.hero_file, &id, "hero"),
+                logo_url: picture(&g.logo_file, &id, "logo"),
+                cover_url: picture(&g.cover_file, &id, "cover"),
+                icon_url: picture(&g.icon_file, &id, "icon"),
                 is_favorite: false,
                 tag: "Recomp".to_string(),
             }
@@ -1433,7 +1457,7 @@ fn launch_recomp_game(appid: &str, exe_path: Option<&str>, extra: &[&str]) -> Re
     } else {
         let exe = exe_path
             .filter(|p| Path::new(p).is_file())
-            .ok_or_else(|| "RecompLauncher et le jeu introuvables".to_string())?;
+            .ok_or_else(|| crate::tr!("RecompLauncher et le jeu introuvables", "Neither RecompLauncher nor the game was found"))?;
         let mut c = Command::new(exe);
         if let Some(dir) = Path::new(exe).parent() {
             c.current_dir(dir);
@@ -1443,7 +1467,7 @@ fn launch_recomp_game(appid: &str, exe_path: Option<&str>, extra: &[&str]) -> Re
     cmd.args(extra)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Impossible de lancer le recomp: {e}"))
+        .map_err(|e| crate::tr!("Impossible de lancer le recomp: {e}", "Couldn't start the recomp: {e}"))
 }
 
 /* -------------------------------------------------------------------------
@@ -1955,6 +1979,175 @@ fn scan_roblox_games() -> Vec<Game> {
     Vec::new()
 }
 
+/* ==========================================================================
+   HoYoverse (HoYoPlay): Genshin Impact, Honkai: Star Rail, Zenless Zone Zero…
+   ========================================================================== */
+
+/// Known HoYoverse titles: `game_biz` prefix → (slug, name, executables).
+const HOYO_GAMES: &[(&str, &str, &str, &[&str])] = &[
+    ("hk4e", "genshin", "Genshin Impact", &["GenshinImpact.exe", "YuanShen.exe"]),
+    ("hkrpg", "starrail", "Honkai: Star Rail", &["StarRail.exe"]),
+    ("nap", "zzz", "Zenless Zone Zero", &["ZenlessZoneZero.exe"]),
+    ("bh3", "honkai3", "Honkai Impact 3rd", &["BH3.exe"]),
+];
+
+fn hoyo_game_for_biz(biz: &str) -> Option<(&'static str, &'static str, &'static str, &'static [&'static str])> {
+    let prefix = biz.split('_').next().unwrap_or(biz).to_ascii_lowercase();
+    HOYO_GAMES.iter().copied().find(|(p, ..)| *p == prefix)
+}
+
+/// Official art from HoYoPlay's public game list (logo, background, icon),
+/// keyed by `game_biz` prefix. Filled once at startup by `prefetch_hoyo_art`.
+#[derive(Clone, Default)]
+pub struct HoyoArt {
+    pub logo: String,
+    pub background: String,
+    pub icon: String,
+}
+
+fn hoyo_art_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, HoyoArt>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, HoyoArt>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+pub fn parse_hoyo_games_json(raw: &str) -> std::collections::HashMap<String, HoyoArt> {
+    let mut out = std::collections::HashMap::new();
+    let Ok(json) = serde_json::from_str::<Value>(raw) else {
+        return out;
+    };
+    let url = |v: &Value, key: &str| v.get(key).and_then(|x| x.get("url")).and_then(Value::as_str).unwrap_or_default().to_string();
+    for game in json.pointer("/data/games").and_then(Value::as_array).into_iter().flatten() {
+        let Some(biz) = game.get("biz").and_then(Value::as_str) else { continue };
+        let display = game.get("display").cloned().unwrap_or(Value::Null);
+        let prefix = biz.split('_').next().unwrap_or(biz).to_ascii_lowercase();
+        out.insert(
+            prefix,
+            HoyoArt {
+                logo: url(&display, "logo"),
+                background: url(&display, "background"),
+                icon: url(&display, "icon"),
+            },
+        );
+    }
+    out
+}
+
+/// Fetches the official art once; returns true when HoYoverse games are
+/// installed and their art just became available (the library should reload).
+pub async fn prefetch_hoyo_art() -> bool {
+    if scan_hoyo_games().is_empty() {
+        return false;
+    }
+    let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build() else {
+        return false;
+    };
+    let url = "https://sg-hyp-api.hoyoverse.com/hyp/hyp-connect/api/getGames?launcher_id=VYTpXlbWo8&language=en-us";
+    let Ok(resp) = client.get(url).send().await else { return false };
+    let Ok(raw) = resp.text().await else { return false };
+    let art = parse_hoyo_games_json(&raw);
+    if art.is_empty() {
+        return false;
+    }
+    if let Ok(mut cache) = hoyo_art_cache().lock() {
+        *cache = art;
+    }
+    true
+}
+
+/// Every (game_biz, install dir) HoYoPlay recorded, global and CN builds,
+/// standalone game launchers included. Keys nest a few levels deep.
+#[cfg(target_os = "windows")]
+fn hoyo_registry_installs() -> Vec<(String, String)> {
+    fn walk(key: &RegKey, depth: u8, out: &mut Vec<(String, String)>) {
+        if let (Ok(biz), Ok(dir)) = (key.get_value::<String, _>("GameBiz"), key.get_value::<String, _>("GameInstallPath")) {
+            out.push((biz, dir));
+        }
+        if depth == 0 {
+            return;
+        }
+        for name in key.enum_keys().flatten() {
+            if let Ok(sub) = key.open_subkey(&name) {
+                walk(&sub, depth - 1, out);
+            }
+        }
+    }
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let mut out = Vec::new();
+    for base in [r"Software\Cognosphere\HYP", r"Software\miHoYo\HYP"] {
+        if let Ok(root) = hkcu.open_subkey(base) {
+            walk(&root, 6, &mut out);
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn scan_hoyo_games() -> Vec<Game> {
+    let art = hoyo_art_cache().lock().map(|c| c.clone()).unwrap_or_default();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (biz, dir) in hoyo_registry_installs() {
+        let Some((prefix, slug, name, exes)) = hoyo_game_for_biz(&biz) else { continue };
+        let dir = dir.trim().trim_end_matches(&['/', '\\'][..]).to_string();
+        let root = Path::new(&dir);
+        let Some(exe) = exes.iter().map(|e| root.join(e)).find(|p| p.is_file()) else { continue };
+        if !seen.insert(dir.to_ascii_lowercase()) {
+            continue;
+        }
+        let a = art.get(prefix).cloned().unwrap_or_default();
+        out.push(Game {
+            id: format!("hoyo_{slug}"),
+            appid: Some(slug.to_string()),
+            name: name.to_string(),
+            source: "hoyo".to_string(),
+            size_on_disk: dir_size_quick(root),
+            last_played: 0,
+            playtime_minutes: 0,
+            playtime_2weeks_minutes: 0,
+            exe_path: Some(exe.to_string_lossy().to_string()),
+            install_dir: Some(dir),
+            hero_url: a.background.clone(),
+            logo_url: a.logo,
+            cover_url: a.background,
+            icon_url: a.icon,
+            is_favorite: false,
+            tag: "HoYoverse".to_string(),
+        });
+    }
+    out
+}
+
+#[cfg(not(target_os = "windows"))]
+fn scan_hoyo_games() -> Vec<Game> {
+    Vec::new()
+}
+
+/// HoYoverse games ask for administrator rights (anti-cheat): `start` goes
+/// through ShellExecute, which shows the UAC prompt instead of failing.
+#[cfg(target_os = "windows")]
+fn launch_hoyo_game(exe_path: Option<&str>, extra: &[&str]) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let exe = exe_path
+        .filter(|p| Path::new(p).is_file())
+        .ok_or_else(|| crate::tr!("Jeu HoYoverse introuvable", "HoYoverse game not found"))?;
+    let mut cmd = Command::new("cmd");
+    // Raw: `start` needs the literal empty title "" before the quoted path.
+    cmd.raw_arg(format!("/C start \"\" \"{exe}\" {}", extra.join(" ")));
+    if let Some(dir) = Path::new(exe).parent() {
+        cmd.current_dir(dir);
+    }
+    crate::platform::no_window(&mut cmd);
+    cmd.spawn()
+        .map_err(|e| crate::tr!("Impossible de lancer {exe}: {e}", "Couldn't start {exe}: {e}"))?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn launch_hoyo_game(_exe_path: Option<&str>, _extra: &[&str]) -> Result<(), String> {
+    Err(crate::tr!("Jeux HoYoverse disponibles sur Windows uniquement", "HoYoverse games are Windows-only"))
+}
+
 pub fn scan_other_launcher_games() -> Vec<Game> {
     let mut games = Vec::new();
     games.extend(scan_riot_games());
@@ -1966,13 +2159,14 @@ pub fn scan_other_launcher_games() -> Vec<Game> {
     games.extend(scan_recomp_games());
     games.extend(scan_xbox_games());
     games.extend(scan_roblox_games());
+    games.extend(scan_hoyo_games());
     games
 }
 
 pub fn is_external_launcher_source(source: &str) -> bool {
     matches!(
         source,
-        "riot" | "battlenet" | "ubisoft" | "gog" | "ea" | "rockstar" | "recomp" | "xbox" | "roblox"
+        "riot" | "battlenet" | "ubisoft" | "gog" | "ea" | "rockstar" | "recomp" | "xbox" | "roblox" | "hoyo"
     )
 }
 
@@ -1987,6 +2181,7 @@ pub fn is_external_launcher_id(id: &str) -> bool {
         || id.starts_with("recomp_")
         || id.starts_with("xbox_")
         || id.starts_with("roblox_")
+        || id.starts_with("hoyo_")
 }
 
 pub fn is_ignored_launcher_helper(proc_name: &str) -> bool {
@@ -2047,6 +2242,14 @@ pub fn known_external_process_names(id: &str, name: &str) -> &'static [&'static 
         &["sc2_x64.exe", "sc2.exe"]
     } else if id_l == "bnet_osi" || name_l.contains("diablo ii") {
         &["d2r.exe"]
+    } else if id_l == "hoyo_genshin" || name_l.contains("genshin") {
+        &["genshinimpact.exe", "yuanshen.exe"]
+    } else if id_l == "hoyo_starrail" || name_l.contains("star rail") {
+        &["starrail.exe"]
+    } else if id_l == "hoyo_zzz" || name_l.contains("zenless") {
+        &["zenlesszonezero.exe"]
+    } else if id_l == "hoyo_honkai3" || name_l.contains("honkai impact") {
+        &["bh3.exe"]
     } else if id_l.starts_with("roblox_") || name_l.contains("roblox") {
         &[
             "robloxplayerbeta.exe",
@@ -2080,7 +2283,7 @@ pub fn launch_external_launcher_game(
                 let raw = fs::read_to_string(Path::new(&pd).join(r"Riot Games\RiotClientInstalls.json")).ok()?;
                 parse_riot_installs_json(&raw).0
             })
-            .ok_or_else(|| "RiotClientServices.exe introuvable".to_string())?;
+            .ok_or_else(|| crate::tr!("RiotClientServices.exe introuvable", "RiotClientServices.exe not found"))?;
 
         Command::new(&rc_exe)
             .args([
@@ -2088,8 +2291,12 @@ pub fn launch_external_launcher_game(
                 "--launch-patchline=live",
             ])
             .spawn()
-            .map_err(|e| format!("Impossible de lancer Riot ({product}): {e}"))?;
+            .map_err(|e| crate::tr!("Impossible de lancer Riot ({product}): {e}", "Couldn't start Riot ({product}): {e}"))?;
         return Ok(());
+    }
+
+    if source == "hoyo" {
+        return launch_hoyo_game(exe_path, &extra_tokens);
     }
 
     if source == "recomp" {
@@ -2108,19 +2315,19 @@ pub fn launch_external_launcher_game(
                 cmd.args(&extra_tokens);
             }
             cmd.spawn()
-                .map_err(|e| format!("Impossible de lancer le Rockstar Games Launcher: {e}"))?;
+                .map_err(|e| crate::tr!("Impossible de lancer le Rockstar Games Launcher: {e}", "Couldn't start the Rockstar Games Launcher: {e}"))?;
             return Ok(());
         }
         let exe = exe_path
             .filter(|p| Path::new(p).is_file())
-            .ok_or_else(|| "Jeu Rockstar introuvable".to_string())?;
+            .ok_or_else(|| crate::tr!("Jeu Rockstar introuvable", "Rockstar game not found"))?;
         let mut cmd = Command::new(exe);
         if let Some(dir) = install_dir {
             cmd.current_dir(dir);
         }
         cmd.args(&extra_tokens)
             .spawn()
-            .map_err(|e| format!("Impossible de lancer {exe}: {e}"))?;
+            .map_err(|e| crate::tr!("Impossible de lancer {exe}: {e}", "Couldn't start {exe}: {e}"))?;
         return Ok(());
     }
 
@@ -2131,7 +2338,7 @@ pub fn launch_external_launcher_game(
             Command::new(&bnet_exe)
                 .args([&format!("--exec=launch {code}")])
                 .spawn()
-                .map_err(|e| format!("Impossible de lancer Battle.net ({code}): {e}"))?;
+                .map_err(|e| crate::tr!("Impossible de lancer Battle.net ({code}): {e}", "Couldn't start Battle.net ({code}): {e}"))?;
             return Ok(());
         }
         if let Some(exe) = exe_path.filter(|p| Path::new(p).exists()) {
@@ -2143,10 +2350,10 @@ pub fn launch_external_launcher_game(
                 cmd.args(&extra_tokens);
             }
             cmd.spawn()
-                .map_err(|e| format!("Impossible de lancer {exe}: {e}"))?;
+                .map_err(|e| crate::tr!("Impossible de lancer {exe}: {e}", "Couldn't start {exe}: {e}"))?;
             return Ok(());
         }
-        return Err("Client Battle.net introuvable".to_string());
+        return Err(crate::tr!("Client Battle.net introuvable", "Battle.net client not found"));
     }
 
     if source == "roblox" {
@@ -2159,14 +2366,14 @@ pub fn launch_external_launcher_game(
                 })
                 .map(|p| p.to_string())
                 .or_else(|| find_windows_roblox_install().map(|(e, _, _)| e))
-                .ok_or_else(|| "Client Roblox introuvable".to_string())?;
+                .ok_or_else(|| crate::tr!("Client Roblox introuvable", "Roblox client not found"))?;
 
             if let Some(aumid) = target.strip_prefix("uwp:") {
                 let mut cmd = Command::new("explorer.exe");
                 cmd.arg(format!("shell:AppsFolder\\{aumid}"));
                 crate::platform::no_window(&mut cmd);
                 cmd.spawn()
-                    .map_err(|e| format!("Impossible de lancer Roblox (UWP): {e}"))?;
+                    .map_err(|e| crate::tr!("Impossible de lancer Roblox (UWP): {e}", "Couldn't start Roblox (UWP): {e}"))?;
                 return Ok(());
             }
 
@@ -2178,7 +2385,7 @@ pub fn launch_external_launcher_game(
                 cmd.args(&extra_tokens);
             }
             cmd.spawn()
-                .map_err(|e| format!("Impossible de lancer Roblox ({target}): {e}"))?;
+                .map_err(|e| crate::tr!("Impossible de lancer Roblox ({target}): {e}", "Couldn't start Roblox ({target}): {e}"))?;
             return Ok(());
         }
 
@@ -2217,7 +2424,7 @@ pub fn launch_external_launcher_game(
         let uid = id.strip_prefix("ubisoft_").unwrap_or(id);
         let uri = format!("uplay://launch/{uid}/0");
         crate::platform::open_uri(&uri)
-            .map_err(|e| format!("Impossible de lancer Ubisoft ({uri}): {e}"))?;
+            .map_err(|e| crate::tr!("Impossible de lancer Ubisoft ({uri}): {e}", "Couldn't start Ubisoft ({uri}): {e}"))?;
         return Ok(());
     }
 
@@ -2226,7 +2433,7 @@ pub fn launch_external_launcher_game(
         let app_name = id.strip_prefix("gog_").unwrap_or(id);
         let uri = crate::heroic_local::heroic_launch_uri("gog", app_name);
         crate::platform::open_uri(&uri)
-            .map_err(|e| format!("Impossible de lancer GOG via Heroic ({uri}): {e}"))?;
+            .map_err(|e| crate::tr!("Impossible de lancer GOG via Heroic ({uri}): {e}", "Couldn't start GOG through Heroic ({uri}): {e}"))?;
         return Ok(());
     }
 
@@ -2234,7 +2441,7 @@ pub fn launch_external_launcher_game(
     let exe = exe_path
         .map(str::trim)
         .filter(|p| !p.is_empty() && Path::new(p).exists())
-        .ok_or_else(|| format!("Exécutable introuvable pour {id}"))?;
+        .ok_or_else(|| crate::tr!("Exécutable introuvable pour {id}", "No program found for {id}"))?;
     let mut cmd = Command::new(exe);
     if let Some(parent) = Path::new(exe).parent() {
         cmd.current_dir(parent);
@@ -2243,12 +2450,25 @@ pub fn launch_external_launcher_game(
         cmd.args(&extra_tokens);
     }
     cmd.spawn()
-        .map_err(|e| format!("Impossible de lancer {exe}: {e}"))?;
+        .map_err(|e| crate::tr!("Impossible de lancer {exe}: {e}", "Couldn't start {exe}: {e}"))?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hoyo_art_and_biz_mapping() {
+        let raw = r#"{"retcode":0,"data":{"games":[
+            {"biz":"hk4e_global","display":{"logo":{"url":"L"},"background":{"url":"B"},"icon":{"url":"I"}}},
+            {"biz":"nap_global","display":{"logo":{"url":"L2"}}}]}}"#;
+        let art = parse_hoyo_games_json(raw);
+        assert_eq!(art["hk4e"].background, "B");
+        assert_eq!(art["nap"].logo, "L2");
+        assert_eq!(hoyo_game_for_biz("hk4e_cn").map(|g| g.1), Some("genshin"));
+        assert_eq!(hoyo_game_for_biz("hkrpg_global").map(|g| g.2), Some("Honkai: Star Rail"));
+        assert!(hoyo_game_for_biz("abc_global").is_none());
+    }
+
     use super::*;
 
     #[test]
@@ -2284,7 +2504,21 @@ mod tests {
         assert_eq!(g.name, "The Legend of Zelda: Majora's Mask");
         assert_eq!(g.playtime_minutes, 62);
         assert!(g.exe_path.as_deref().unwrap().ends_with("Zelda64Recompiled.exe"));
-        assert!(g.cover_url.ends_with("cover.png"));
+        assert!(g.cover_url.ends_with("cover.png"), "a custom cover wins");
+        // Without custom pictures, the catalog's official ones are used.
+        fs::create_dir_all(root.join("cache")).unwrap();
+        fs::write(
+            root.join("cache/pc-catalog.json"),
+            serde_json::json!({ "apps": [{ "id": "zelda64recomp",
+                "hero": "https://recompstore.com/media/hero.jpg",
+                "project_logo": "https://recompstore.com/media/project-logo.png",
+                "logo": "https://recompstore.com/media/logo.png" }] })
+            .to_string(),
+        )
+        .unwrap();
+        let g = &parse_recomp_library(&raw, &root)[0];
+        assert_eq!(g.hero_url, "https://recompstore.com/media/hero.jpg");
+        assert_eq!(g.logo_url, "https://recompstore.com/media/project-logo.png");
         let _ = fs::remove_dir_all(&root);
     }
 

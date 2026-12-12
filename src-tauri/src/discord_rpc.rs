@@ -23,6 +23,8 @@ struct DiscordRpcState {
     pipe: Option<IpcStream>,
     connected_client_id: String,
     last_game: Option<String>,
+    /// Language the presence was last sent in: a change resends it.
+    last_french: bool,
     session_start_unix: Option<u64>,
     connected: bool,
     status: String,
@@ -35,9 +37,10 @@ impl Default for DiscordRpcState {
             pipe: None,
             connected_client_id: String::new(),
             last_game: None,
+            last_french: false,
             session_start_unix: None,
             connected: false,
-            status: "Désactivé".to_string(),
+            status: crate::tr!("Désactivé", "Off"),
             seq: 1,
         }
     }
@@ -102,7 +105,7 @@ fn try_connect_pipe(client_id: &str) -> Result<IpcStream, String> {
             }
         }
     }
-    Err("Discord non détecté en cours d'exécution".to_string())
+    Err(crate::tr!("Discord non détecté en cours d'exécution", "Discord isn't running"))
 }
 
 /// Sandboxed Discord clients expose their IPC socket in a per-app folder of
@@ -186,7 +189,7 @@ fn try_connect_pipe(client_id: &str) -> Result<IpcStream, String> {
             }
         }
     }
-    Err("Discord non détecté en cours d'exécution".to_string())
+    Err(crate::tr!("Discord non détecté en cours d'exécution", "Discord isn't running"))
 }
 
 pub fn build_activity_json(
@@ -212,7 +215,7 @@ pub fn build_activity_json(
 
     match active_game {
         Some(game_name) => json!({
-            "details": format!("Joue à {game_name}"),
+            "details": crate::tr!("Joue à {game_name}", "Playing {game_name}"),
             "state": "Session en cours",
             "timestamps": {
                 "start": ts
@@ -224,8 +227,8 @@ pub fn build_activity_json(
             "buttons": buttons
         }),
         None => json!({
-            "details": "Dans Kuro",
-            "state": "Navigation dans la bibliothèque",
+            "details": crate::tr!("Dans Kuro", "In Kuro"),
+            "state": crate::tr!("Navigation dans la bibliothèque", "Browsing the library"),
             "timestamps": {
                 "start": ts
             },
@@ -261,7 +264,7 @@ fn send_activity_payload(
     let frame = encode_ipc_frame(1, &cmd);
     pipe.write_all(&frame)
         .and_then(|_| pipe.flush())
-        .map_err(|e| format!("Écriture IPC Discord échouée: {e}"))?;
+        .map_err(|e| crate::tr!("Écriture IPC Discord échouée: {e}", "Writing to Discord IPC failed: {e}"))?;
 
     if let Some((_, body)) = read_ipc_frame(pipe) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
@@ -270,7 +273,8 @@ fn send_activity_payload(
                     .get("data")
                     .and_then(|d| d.get("message"))
                     .and_then(|m| m.as_str())
-                    .unwrap_or("Erreur IPC Discord");
+                    .map(str::to_string)
+                    .unwrap_or_else(|| crate::tr!("Erreur IPC Discord", "Discord IPC error"));
                 return Err(format!("Discord: {msg}"));
             }
         }
@@ -286,7 +290,7 @@ pub fn sync_discord_presence(_enabled: bool, _client_id: &str, active_game: Opti
         guard.pipe = None;
         guard.connected_client_id.clear();
         guard.connected = false;
-        guard.status = "Application ID Discord requis".to_string();
+        guard.status = crate::tr!("Application ID Discord requis", "Discord application ID required");
         return;
     }
 
@@ -297,6 +301,7 @@ pub fn sync_discord_presence(_enabled: bool, _client_id: &str, active_game: Opti
 
     let client_changed = guard.connected_client_id != clean_id;
     let game_changed = guard.last_game != next_game_opt;
+    let language_changed = guard.last_french != crate::i18n::is_french();
     let needs_connect = client_changed || guard.pipe.is_none();
 
     if needs_connect {
@@ -315,7 +320,8 @@ pub fn sync_discord_presence(_enabled: bool, _client_id: &str, active_game: Opti
         }
     }
 
-    if game_changed || needs_connect {
+    if game_changed || needs_connect || language_changed {
+        guard.last_french = crate::i18n::is_french();
         if game_changed || guard.session_start_unix.is_none() {
             guard.session_start_unix = Some(now_unix());
         }
@@ -361,7 +367,7 @@ pub fn sync_discord_presence(_enabled: bool, _client_id: &str, active_game: Opti
                         }
                     } else {
                         guard.connected = false;
-                        guard.status = "Discord non détecté en cours d'exécution".to_string();
+                        guard.status = crate::tr!("Discord non détecté en cours d'exécution", "Discord isn't running");
                         return;
                     }
                 }
@@ -370,8 +376,8 @@ pub fn sync_discord_presence(_enabled: bool, _client_id: &str, active_game: Opti
     }
 
     guard.status = match &guard.last_game {
-        Some(g) => format!("Connecté · {g}"),
-        None => "Connecté · Dans Kuro".to_string(),
+        Some(g) => crate::tr!("Connecté · {g}", "Connected · {g}"),
+        None => crate::tr!("Connecté · Dans Kuro", "Connected · In Kuro"),
     };
 }
 
@@ -423,8 +429,8 @@ mod tests {
     #[test]
     fn test_launcher_activity_payload_not_null() {
         let idle = build_activity_json(None, Some(1_700_000_000), false);
-        assert_eq!(idle["details"], "Dans Kuro");
-        assert_eq!(idle["state"], "Navigation dans la bibliothèque");
+        assert_eq!(idle["details"], "In Kuro");
+        assert_eq!(idle["state"], "Browsing the library");
         assert_eq!(idle["assets"]["large_image"], "logo");
         assert_eq!(idle["assets"]["large_text"], "Kuro");
         assert_eq!(idle["timestamps"]["start"], 1_700_000_000);
@@ -434,7 +440,7 @@ mod tests {
         assert_eq!(idle["buttons"][1]["url"], KURO_WEBSITE_URL);
 
         let playing = build_activity_json(Some("Hades"), Some(1_700_000_123), false);
-        assert_eq!(playing["details"], "Joue à Hades");
+        assert_eq!(playing["details"], "Playing Hades");
         assert_eq!(playing["state"], "Session en cours");
         assert_eq!(playing["assets"]["large_text"], "Kuro");
         assert_eq!(playing["buttons"][0]["label"], "Join the Discord");

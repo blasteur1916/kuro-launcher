@@ -14,6 +14,27 @@ pub fn no_window(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
+/// Background helper work (OCR scans while a game runs): idle CPU priority,
+/// so it only gets CPU time the game leaves unused. Windows only.
+pub fn idle_priority(cmd: &mut Command) -> &mut Command {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const IDLE_PRIORITY_CLASS: u32 = 0x40;
+        cmd.creation_flags(CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS);
+    }
+    cmd
+}
+
+/// Same for the calling thread (in-process OCR). Windows only.
+pub fn lower_current_thread_priority() {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_IDLE};
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_IDLE);
+    }
+}
+
 /// Makes the OS kill `child` when Kuro exits, even on a crash or a forced
 /// kill, so a capture ffmpeg never keeps recording in the background. Windows
 /// only (Job Object with KILL_ON_JOB_CLOSE, whose handle dies with Kuro).
@@ -66,7 +87,7 @@ pub fn open_folder(path: &Path) -> Result<(), String> {
         cmd.arg(path);
         no_window(&mut cmd);
         cmd.spawn()
-            .map_err(|e| format!("Impossible d'ouvrir le dossier: {e}"))?;
+            .map_err(|e| crate::tr!("Impossible d'ouvrir le dossier: {e}", "Couldn't open the folder: {e}"))?;
         return Ok(());
     }
 
@@ -99,7 +120,7 @@ pub fn open_uri(uri: &str) -> Result<(), String> {
         cmd.args(["url.dll,FileProtocolHandler", uri]);
         no_window(&mut cmd);
         cmd.spawn()
-            .map_err(|e| format!("Impossible d'ouvrir {uri}: {e}"))?;
+            .map_err(|e| crate::tr!("Impossible d'ouvrir {uri}: {e}", "Couldn't open {uri}: {e}"))?;
         return Ok(());
     }
 
@@ -298,7 +319,7 @@ pub fn platform_info() -> PlatformInfo {
     {
         return PlatformInfo {
             os: "windows",
-            launchers: vec!["steam", "epic", "riot", "battlenet", "ubisoft", "ea", "rockstar", "recomp", "gog", "xbox", "roblox", "local"],
+            launchers: vec!["steam", "epic", "riot", "battlenet", "ubisoft", "ea", "rockstar", "recomp", "gog", "xbox", "roblox", "hoyo", "local"],
             hyperboost: true,
             timer_resolution: true,
             directx: true,

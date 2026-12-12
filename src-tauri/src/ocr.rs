@@ -70,6 +70,7 @@ pub struct OcrWord {
     pub text: String,
     pub x: f32,
     pub y: f32,
+    pub w: f32,
     pub h: f32,
 }
 
@@ -97,6 +98,7 @@ pub fn ocr_image_words(path: &Path) -> Vec<OcrWord> {
                     text: word.Text().ok()?.to_string(),
                     x: rect.X,
                     y: rect.Y,
+                    w: rect.Width,
                     h: rect.Height,
                 });
             }
@@ -132,6 +134,7 @@ pub fn ocr_image_words(path: &Path) -> Vec<OcrWord> {
                 text: text.to_string(),
                 x: c.get(6)?.parse().ok()?,
                 y: c.get(7)?.parse().ok()?,
+                w: c.get(8)?.parse().ok()?,
                 h: c.get(9)?.parse().ok()?,
             })
         })
@@ -170,14 +173,15 @@ pub fn extract_scan_frames(ts_path: &Path, out_dir: &Path, game_name: &str, kill
     // Top-right kill feed. Thresholded at native size (cheap), then upscaled x3:
     // names are small and OCR misses short ones like "Me".
     let feed_crop = "crop=iw*0.32:ih*0.24:iw*0.68:ih*0.07";
-    let upscale = "scale=iw*3:ih*3:flags=lanczos";
+    // Bicubic: same OCR hits as lanczos here, at a fraction of the cost.
+    let upscale = "scale=iw*3:ih*3:flags=bicubic";
 
     let hud_pattern = out_dir.join(format!("hud_{seq}_%d.png"));
     let feed_a = out_dir.join(format!("feedA_{seq}_%d.png"));
     let feed_b = out_dir.join(format!("feedB_{seq}_%d.png"));
 
     let mut cmd = Command::new("ffmpeg");
-    cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-threads", "2", "-skip_frame", "nokey", "-i"])
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-threads", "1", "-filter_threads", "1", "-skip_frame", "nokey", "-i"])
         .arg(ts_path);
     if kill_feed {
         let graph = format!(
@@ -193,8 +197,13 @@ pub fn extract_scan_frames(ts_path: &Path, out_dir: &Path, game_name: &str, kill
         cmd.args(["-vf", hud_crop, "-fps_mode", "passthrough", "-frames:v", "3"]).arg(&hud_pattern);
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    crate::platform::no_window(&mut cmd);
-    if !matches!(cmd.status(), Ok(s) if s.success()) {
+    // Runs during matches: idle priority + EcoQoS so the game never waits on it.
+    crate::platform::idle_priority(&mut cmd);
+    let status = cmd.spawn().and_then(|mut child| {
+        crate::optimizer::eco_qos_helper(child.id());
+        child.wait()
+    });
+    if !matches!(status, Ok(s) if s.success()) {
         return ScanFrames { hud: Vec::new(), feed: Vec::new() };
     }
 
@@ -307,11 +316,9 @@ pub fn match_highlight_keyword(game_name: &str, ocr_text: &str) -> Option<String
             ("double kill", "Double Kill"),
         ]
     } else if game_lower.contains("valorant") {
+        // Round results (Flawless, Thrifty…) are the team's, not the player's:
+        // left out. With the player's name, the kill feed decides anyway.
         &[
-            ("flawless", "Flawless"),
-            ("impeccable", "Impeccable"),
-            ("thrifty", "Thrifty"),
-            ("econome", "Économe"),
             ("quadra", "Quadra Kill"),
             ("triple", "Triple Kill"),
             ("clutch", "Clutch"),
@@ -400,10 +407,7 @@ mod tests {
             match_highlight_keyword("Overwatch 2", "QUADRUPLE FRAG!"),
             Some("Quadruple Kill".to_string())
         );
-        assert_eq!(
-            match_highlight_keyword("Valorant", "MANCHE IMPECCABLE"),
-            Some("Impeccable".to_string())
-        );
+        assert_eq!(match_highlight_keyword("Valorant", "MANCHE IMPECCABLE"), None);
         assert_eq!(
             match_highlight_keyword("Valorant", "CLUTCH"),
             Some("Clutch".to_string())

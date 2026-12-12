@@ -168,6 +168,11 @@ function pressEscape() {
   target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
 }
 
+/** Arrow-key navigation for views built for the pad (fullscreen mode). */
+export function movePadFocus(dir: "up" | "down" | "left" | "right") {
+  moveFocus(activeScope(), dir);
+}
+
 export function useGamepadNavigation(
   enabled: boolean,
   handlers: { onMenu: () => void; onHome: () => void }

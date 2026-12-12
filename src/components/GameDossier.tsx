@@ -38,7 +38,6 @@ export function GameDossier({
   game,
   gameDailyMinutes,
   hasCustomHero,
-  hasFriendsDock,
   onSetCustomHero,
   onOpenFolder,
 }: GameDossierProps) {
@@ -110,9 +109,7 @@ export function GameDossier({
   return (
     <section
       aria-label={`${pick("Fiche de", "Details for", "Ficha de", "Details zu")} ${game.name}`}
-      className={`relative z-10 w-full bg-black/75 backdrop-blur-2xl border-t border-white/10 pl-28 py-10 ${
-        hasFriendsDock ? "pr-28" : "pr-10"
-      }`}
+      className="relative z-10 w-full bg-zinc-950 px-[4vw] py-10"
     >
       <div className="max-w-6xl mx-auto flex flex-col gap-8">
         {/* Top Row: Title, Genres, Metacritic, Open Folder */}
@@ -250,7 +247,7 @@ export function GameDossier({
           });
           const visibleList = showAllAch ? list : list.slice(0, 8);
           return (
-            <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] p-5 flex flex-col gap-4">
+            <div className="rounded-2xl bg-white/[0.04] p-5 flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <Trophy className="w-4 h-4 text-amber-300" />

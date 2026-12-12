@@ -306,7 +306,7 @@ export function CustomVideoPlayer({
           setControlsVisible(false);
         }
       }}
-      className="relative flex-1 min-h-0 w-full rounded-2xl overflow-hidden bg-black/50 backdrop-blur-xl ring-1 ring-white/[0.1] flex items-center justify-center group select-none shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
+      className="relative flex-1 min-h-0 w-full rounded-2xl overflow-hidden bg-black/50 ring-1 ring-white/[0.1] flex items-center justify-center group select-none shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
     >
       <video
         ref={videoRef}
@@ -346,9 +346,9 @@ export function CustomVideoPlayer({
         <button
           onClick={togglePlay}
           aria-label={pick("Lire", "Play", "Reproducir", "Abspielen")}
-          className="absolute inset-0 flex items-center justify-center bg-black/15 backdrop-blur-[2px] transition"
+          className="absolute inset-0 flex items-center justify-center bg-black/15 transition"
         >
-          <span className="w-16 h-16 rounded-full bg-white/85 backdrop-blur-xl border border-white/40 text-zinc-950 flex items-center justify-center shadow-2xl hover:scale-105 transition-transform">
+          <span className="w-16 h-16 rounded-full bg-white/85 border border-white/40 text-zinc-950 flex items-center justify-center shadow-2xl hover:scale-105 transition-transform">
             <Play className="w-7 h-7 fill-current ml-1" />
           </span>
         </button>
@@ -356,7 +356,7 @@ export function CustomVideoPlayer({
 
       {/* Optional Frosted Glass Trim Export Pill (appears ONLY when Découper is toggled on) */}
       {trimMode && duration > 0 && (
-        <div className="absolute inset-x-4 bottom-20 z-30 flex items-center justify-between gap-3 px-4 py-2 rounded-full bg-black/55 backdrop-blur-2xl border border-white/15 text-xs shadow-xl">
+        <div className="absolute inset-x-4 bottom-20 z-30 flex items-center justify-between gap-3 px-4 py-2 rounded-full bg-black/55 border border-white/15 text-xs shadow-xl">
           <div className="flex items-center gap-2.5 font-mono text-[11px] text-white/90 tabular-nums">
             <span className="text-white/50 font-sans">
               {pick("Découpe :", "Trim:", "Recorte:", "Schnitt:")}
@@ -395,7 +395,7 @@ export function CustomVideoPlayer({
           showControls ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"
         }`}
       >
-        <div className="pointer-events-auto mx-4 mb-4 px-4 py-2.5 rounded-full bg-black/45 backdrop-blur-2xl border border-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.45)] flex items-center gap-3.5">
+        <div className="pointer-events-auto mx-4 mb-4 px-4 py-2.5 rounded-full bg-black/45 border border-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.45)] flex items-center gap-3.5">
           {/* Play / Pause */}
           <button
             onClick={togglePlay}
@@ -543,7 +543,7 @@ export function CustomVideoPlayer({
                       }`}
                     />
                     {hoveredMarkerIdx === idx && (
-                      <span className="absolute -top-9 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-xl border border-white/15 text-[10px] font-medium text-white whitespace-nowrap shadow-xl">
+                      <span className="absolute -top-9 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-black/65 border border-white/15 text-[10px] font-medium text-white whitespace-nowrap shadow-xl">
                         {mk.label} · {formatClock(mk.time_sec)}
                       </span>
                     )}
@@ -588,7 +588,7 @@ export function CustomVideoPlayer({
             {/* Hover Timestamp Pill */}
             {hoverTime && hoveredMarkerIdx === null && !draggingHandle && (
               <span
-                className="pointer-events-none absolute -top-9 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-xl border border-white/15 text-[10px] font-mono text-white tabular-nums shadow-lg"
+                className="pointer-events-none absolute -top-9 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/65 border border-white/15 text-[10px] font-mono text-white tabular-nums shadow-lg"
                 style={{ left: `${hoverTime.pct * 100}%` }}
               >
                 {formatClock(hoverTime.sec)}
