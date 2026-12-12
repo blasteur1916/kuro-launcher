@@ -6,6 +6,7 @@ import {
   Download,
   FolderPlus,
   HardDrive,
+  Info,
   Play,
   Square,
   Star,
@@ -15,6 +16,7 @@ import type { Game } from "../types";
 import { useI18n } from "../lib/i18n";
 import { usePlatformInfo } from "../lib/platformInfo";
 import { PLATFORM_LABELS } from "../lib/platforms";
+import { ProtonBadge } from "./ProtonBadge";
 import {
   formatLastPlayed,
   formatPlaytime,
@@ -32,6 +34,7 @@ interface HeroDetailsProps {
   onStop: (game: Game) => void;
   onToggleFavorite: (game: Game) => void;
   onOpenSettings: () => void;
+  onOpenDetails?: (game: Game) => void;
 }
 
 export function HeroDetails({
@@ -44,6 +47,7 @@ export function HeroDetails({
   onStop,
   onToggleFavorite,
   onOpenSettings,
+  onOpenDetails,
 }: HeroDetailsProps) {
   const { pick } = useI18n();
   const platformInfo = usePlatformInfo();
@@ -117,6 +121,7 @@ export function HeroDetails({
         {/* Quick info metadata */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-white/75 mb-7 drop-shadow">
           <span className="font-semibold text-white">{PLATFORM_LABELS[game.source] ?? game.source}</span>
+          <ProtonBadge game={game} />
           <span className="w-1 h-1 rounded-full bg-white/35" />
           {(game.source !== "local" || game.playtime_minutes > 0) && (
             <>
@@ -219,6 +224,16 @@ export function HeroDetails({
               strokeWidth={1.85}
             />
           </button>
+          {onOpenDetails && (
+            <button
+              onClick={() => onOpenDetails(game)}
+              title={pick("Détails du jeu", "Game details", "Detalles del juego", "Spieldetails", "Szczegóły gry")}
+              className="h-12 px-5 rounded-full inline-flex items-center gap-2 bg-black/45 hover:bg-white/20 text-sm font-semibold text-white transition active:scale-[0.96]"
+            >
+              <Info className="w-[18px] h-[18px]" strokeWidth={1.85} />
+              {pick("Détails", "Details", "Detalles", "Details", "Szczegóły")}
+            </button>
+          )}
         </div>
       </motion.div>
     </AnimatePresence>

@@ -27,7 +27,6 @@ import { HomeShelf } from "./components/HomeShelf";
 import { FriendsButton, NavBar } from "./components/NavBar";
 import { SteamAccountMenu } from "./components/SteamAccountMenu";
 import { TopBar } from "./components/TopBar";
-import { LibraryGrid } from "./components/LibraryGrid";
 import type { SettingsTab } from "./components/SettingsView";
 import { GameDossier } from "./components/GameDossier";
 import { BrandLogo } from "./components/BrandLogo";
@@ -41,12 +40,18 @@ const loadSettingsView = () => import("./components/SettingsView");
 const loadCapturesView = () => import("./components/CapturesView");
 const SettingsView = lazy(() => loadSettingsView().then((m) => ({ default: m.SettingsView })));
 const CapturesView = lazy(() => loadCapturesView().then((m) => ({ default: m.CapturesView })));
+// Library and game pages: not needed for the first frame either.
+const loadLibraryGrid = () => import("./components/LibraryGrid");
+const loadGameDetails = () => import("./components/GameDetailsView");
+const LibraryGrid = lazy(() => loadLibraryGrid().then((m) => ({ default: m.LibraryGrid })));
+const GameDetailsView = lazy(() => loadGameDetails().then((m) => ({ default: m.GameDetailsView })));
 const BigScreenView = lazy(() => import("./components/BigScreenView").then((m) => ({ default: m.BigScreenView })));
 
 export default function App() {
   const [games, setGames] = useState<Game[]>([]);
   const [runningGameIds, setRunningGameIds] = useState<Set<string>>(new Set());
   const [bigScreen, setBigScreen] = useState(false);
+  const [detailsGameId, setDetailsGameId] = useState<string | null>(null);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("hero");
   const [libraryFilter, setLibraryFilter] = useState<"all" | "favorites">("all");
@@ -287,8 +292,10 @@ export default function App() {
       );
       setInitialLoading(false);
       window.setTimeout(() => {
+        void loadLibraryGrid();
         void loadSettingsView();
         void loadCapturesView();
+        void loadGameDetails();
       }, 1500);
     };
     void boot();
@@ -444,6 +451,18 @@ export default function App() {
     });
     return copy;
   }, [games, settings.default_sort]);
+
+  const customCoverIds = useMemo(() => new Set(Object.keys(settings.custom_covers ?? {})), [settings.custom_covers]);
+
+  const detailsGame = useMemo(
+    () =>
+      detailsGameId
+        ? sortedGames.find((g) => g.id === detailsGameId) ??
+          uninstalledSteamGames.find((g) => g.id === detailsGameId) ??
+          null
+        : null,
+    [detailsGameId, sortedGames, uninstalledSteamGames]
+  );
 
   const selectedGame = useMemo(
     () =>
@@ -1234,6 +1253,7 @@ export default function App() {
                   onStop={(g) => void handleStop(g)}
                   onToggleFavorite={(g) => void handleToggleFavorite(g)}
                   onOpenSettings={() => setViewMode("settings")}
+                  onOpenDetails={(g) => setDetailsGameId(g.id)}
                 />
               )}
               <HomeShelf
@@ -1273,8 +1293,8 @@ export default function App() {
         >
           {/* Full Library Grid Overlay */}
           {viewMode === "library" && (
+            <Suspense key="library" fallback={null}>
             <LibraryGrid
-              key="library"
               games={sortedGames}
               uninstalledGames={showUninstalledSteam ? uninstalledSteamGames : []}
               showUninstalled={showUninstalledSteam}
@@ -1285,6 +1305,7 @@ export default function App() {
               defaultSort={settings.default_sort ?? "recent"}
               hasFriendsDock={hasFriendsDock}
               onSelectGame={handleSelectGame}
+              onOpenDetails={(g) => setDetailsGameId(g.id)}
               onPlayGame={(g) => void handlePlay(g)}
               onStopGame={(g) => void handleStop(g)}
               onToggleFavorite={(g) => void handleToggleFavorite(g)}
@@ -1300,7 +1321,22 @@ export default function App() {
               onClose={() => setViewMode("hero")}
               onRefresh={() => void loadLibrary()}
               refreshing={refreshingLibrary}
+              customCoverIds={customCoverIds}
+              onSetCover={async (gameId, url) => {
+                try {
+                  setSettings(await api.setCustomCover(gameId, url));
+                  await loadLibrary();
+                  showToast(
+                    url
+                      ? pick("Image du jeu mise à jour", "Game image updated", "Imagen del juego actualizada", "Spielbild aktualisiert", "Zaktualizowano obraz gry")
+                      : pick("Image d'origine restaurée", "Original image restored", "Imagen original restaurada", "Originalbild wiederhergestellt", "Przywrócono oryginalny obraz")
+                  );
+                } catch (err) {
+                  showToast(String(err));
+                }
+              }}
             />
+            </Suspense>
           )}
 
           {/* Captures & Clips Overlay */}
@@ -1492,6 +1528,29 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Game details page (over Home or the library) */}
+        <Suspense fallback={null}>
+        <AnimatePresence>
+          {detailsGame && (
+            <GameDetailsView
+              key={detailsGame.id}
+              game={detailsGame}
+              running={runningGameIds.has(detailsGame.id)}
+              collections={settings.collections ?? []}
+              onChangeCollections={(next) => {
+                setSettings((prev) => ({ ...prev, collections: next }));
+                void api.saveCollections(next).then(setSettings).catch(() => {});
+              }}
+              onPlay={(g) => void handlePlay(g)}
+              onStop={(g) => void handleStop(g)}
+              onToggleFavorite={(g) => void handleToggleFavorite(g)}
+              onOpenFolder={(g) => void handleOpenFolder(g)}
+              onClose={() => setDetailsGameId(null)}
+            />
+          )}
+        </AnimatePresence>
+        </Suspense>
 
         {/* Fullscreen mode (window button next to minimize) */}
         <Suspense fallback={null}>

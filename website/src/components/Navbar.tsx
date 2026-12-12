@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Menu, Star, X } from "lucide-react";
+import { Heart, Menu, Star, X } from "lucide-react";
 import { DiscordIcon, GitHubIcon } from "./BrandIcons";
 import { KURO_LINKS, type PaletteConfig } from "../data/kuroData";
 import { getBlogHref, getHomeHref } from "../data/seo";
@@ -116,6 +116,16 @@ export function Navbar({
               >
                 <DiscordIcon className="w-4 h-4" />
               </a>
+              <a
+                href={KURO_LINKS.kofi}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Support Kuro on Ko-fi"
+                title="Support Kuro on Ko-fi"
+                className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#d4d4d4] hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <Heart className="w-4 h-4" />
+              </a>
             </div>
 
             <a
@@ -191,6 +201,15 @@ export function Navbar({
                   >
                     <DiscordIcon className="w-4 h-4" />
                     <span>Discord</span>
+                  </a>
+                  <a
+                    href={KURO_LINKS.kofi}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-2 min-h-[42px] rounded-[12px] bg-[#383838] hover:bg-[#444444] text-sm font-medium text-[#f5f5f5] transition-colors"
+                  >
+                    <Heart className="w-4 h-4" />
+                    <span>Ko-fi</span>
                   </a>
                   <a
                     href={KURO_LINKS.github}

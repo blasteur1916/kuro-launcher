@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Game } from "../types";
 import { resolveImageSrc } from "../lib/tauri";
 import { fallbackArt } from "../lib/fallbackArt";
@@ -18,6 +18,8 @@ function coverCandidates(game: Game): string[] {
 export function GameCover({ game }: { game: Game }) {
   const candidates = useMemo(() => coverCandidates(game), [game]);
   const [idx, setIdx] = useState(0);
+  // A new image (e.g. a custom cover) starts again from the first candidate.
+  useEffect(() => setIdx(0), [candidates]);
   return (
     <img
       src={candidates[Math.min(idx, candidates.length - 1)]}

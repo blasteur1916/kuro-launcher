@@ -50,6 +50,21 @@ export interface LauncherDiagnostics {
   };
 }
 
+/** Installed version info for the details page. */
+export interface GameInstallInfo {
+  build_id: string | null;
+  last_updated: number | null;
+  install_dir: string | null;
+  size_on_disk: number;
+}
+
+/** ProtonDB rating (Linux). */
+export interface ProtonDbSummary {
+  tier: string;
+  trending_tier: string | null;
+  total: number;
+}
+
 /** One half of the FPS test (PresentMon). */
 export interface FpsStats {
   app: string;
@@ -134,6 +149,11 @@ export const api = {
     invoke<AppSettings>("update_discord_settings", { enabled, clientId, webhookUrl }),
   getDiscordRpcStatus: () => invoke<DiscordRpcStatus>("get_discord_rpc_status"),
   getPcGames: (rescan = false) => invoke<FoundGame[]>("get_pc_games", { rescan }),
+  getGameInstallInfo: (gameId: string) => invoke<GameInstallInfo>("get_game_install_info", { gameId }),
+  getProtonDbSummary: (appid: string) => invoke<ProtonDbSummary | null>("get_protondb_summary", { appid }),
+  openLink: (url: string) => invoke<void>("open_link", { url }),
+  setCustomCover: (gameId: string, coverUrl: string) =>
+    invoke<AppSettings>("set_custom_cover", { gameId, coverUrl }),
   getSteamAccounts: () => invoke<SteamAccount[]>("get_steam_accounts"),
   runFpsBenchmark: (secs: number) => invoke<BenchResult>("run_fps_benchmark", { secs }),
   switchSteamAccount: (accountName: string) => invoke<void>("switch_steam_account", { accountName }),
