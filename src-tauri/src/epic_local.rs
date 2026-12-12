@@ -1088,6 +1088,7 @@ pub fn build_epic_game_details(
         metacritic_score: None,
         screenshots: entry.screenshots.clone(),
         header_image,
+        ..GameDetails::default()
     })
 }
 

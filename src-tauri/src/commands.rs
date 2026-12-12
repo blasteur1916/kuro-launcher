@@ -443,6 +443,9 @@ fn build_games(app: &AppHandle, rescan: bool) -> Vec<Game> {
                 g.hero_url = custom_hero.clone();
             }
         }
+        if let Some(cover) = settings.custom_covers.get(&g.id).filter(|c| !c.trim().is_empty()) {
+            g.cover_url = cover.clone();
+        }
     }
 
     games.sort_by(|a, b| {
@@ -1888,6 +1891,123 @@ pub fn set_custom_hero(
     Ok(settings)
 }
 
+/// What is installed on this PC, for the game details page.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct GameInstallInfo {
+    /// Steam build id (the version Steam reports).
+    pub build_id: Option<String>,
+    /// Last update of the installed files (unix seconds).
+    pub last_updated: Option<u64>,
+    pub install_dir: Option<String>,
+    pub size_on_disk: u64,
+}
+
+#[tauri::command]
+pub async fn get_game_install_info(app: AppHandle, game_id: String) -> GameInstallInfo {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(game) = get_games_cached(&app).into_iter().find(|g| g.id == game_id) else {
+            return GameInstallInfo::default();
+        };
+        let mut info = GameInstallInfo {
+            install_dir: game.install_dir.clone(),
+            size_on_disk: game.size_on_disk,
+            ..Default::default()
+        };
+        if game.source == "steam" {
+            let appid = game.appid.clone().unwrap_or_default();
+            let manifest = crate::steam_local::detect_steam_path()
+                .map(|p| crate::steam_local::get_library_folders(&p))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|lib| lib.join("steamapps").join(format!("appmanifest_{appid}.acf")))
+                .find(|p| p.is_file())
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .and_then(|raw| crate::vdf::parse_vdf(&raw).ok());
+            if let Some(state) = manifest.as_ref().and_then(|m| m.get_ci("AppState")) {
+                info.build_id = state.get_str_ci("buildid").map(str::to_string).filter(|b| b != "0");
+                info.last_updated = state.get_str_ci("LastUpdated").and_then(|t| t.parse().ok()).filter(|t| *t > 0);
+            }
+        }
+        if info.last_updated.is_none() {
+            // Other stores: when the game's files last changed.
+            info.last_updated = game
+                .exe_path
+                .as_deref()
+                .and_then(|e| std::fs::metadata(e).ok())
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs());
+        }
+        info
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// ProtonDB rating of a Steam game (how well it runs on Linux through Proton).
+#[derive(Debug, Clone, Serialize)]
+pub struct ProtonDbSummary {
+    /// "platinum", "gold", "silver", "bronze", "borked" or "pending".
+    pub tier: String,
+    pub trending_tier: Option<String>,
+    pub total: u64,
+}
+
+fn protondb_cache() -> &'static Mutex<HashMap<String, Option<ProtonDbSummary>>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<ProtonDbSummary>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[tauri::command]
+pub async fn get_protondb_summary(appid: String) -> Option<ProtonDbSummary> {
+    let appid = appid.trim().to_string();
+    if appid.is_empty() || !appid.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    if let Some(hit) = protondb_cache().lock().ok().and_then(|c| c.get(&appid).cloned()) {
+        return hit;
+    }
+    let url = format!("https://www.protondb.com/api/v1/reports/summaries/{appid}.json");
+    let json: Option<serde_json::Value> = async {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(8))
+            .user_agent("Kuro")
+            .build()
+            .ok()?;
+        let resp = client.get(&url).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        resp.json().await.ok()
+    }
+    .await;
+    let summary = json.and_then(|j| {
+        Some(ProtonDbSummary {
+            tier: j.get("tier")?.as_str()?.to_string(),
+            trending_tier: j.get("trendingTier").and_then(|t| t.as_str()).map(str::to_string),
+            total: j.get("total").and_then(|t| t.as_u64()).unwrap_or(0),
+        })
+    });
+    if let Ok(mut c) = protondb_cache().lock() {
+        c.insert(appid, summary.clone());
+    }
+    summary
+}
+
+/// Library cover for one game; an empty `cover_url` restores the original.
+#[tauri::command]
+pub fn set_custom_cover(app: AppHandle, game_id: String, cover_url: String) -> Result<AppSettings, String> {
+    let mut settings = load_settings(&app);
+    let clean = cover_url.trim().to_string();
+    if clean.is_empty() {
+        settings.custom_covers.remove(&game_id);
+    } else {
+        settings.custom_covers.insert(game_id, clean);
+    }
+    save_settings_to_disk(&app, &settings)?;
+    Ok(settings)
+}
+
 #[tauri::command]
 pub fn open_game_folder(
     app: AppHandle,
@@ -2419,6 +2539,17 @@ pub async fn download_and_install_update(url: String, filename: String) -> Resul
 }
 
 /// Opens a Kuro GitHub page (release notes) in the default browser.
+/// Opens a web link in the browser (game website, ProtonDB, store page).
+/// Only plain https links: never files, other schemes or command lines.
+#[tauri::command]
+pub fn open_link(url: String) -> Result<(), String> {
+    let u = url.trim();
+    if !u.starts_with("https://") || u.chars().any(|c| c.is_whitespace() || c == '"' || c == '`') || u.len() > 2048 {
+        return Err(crate::tr!("Lien non autorisé.", "Link not allowed."));
+    }
+    crate::platform::open_uri(u)
+}
+
 #[tauri::command]
 pub fn open_release_page(url: String) -> Result<(), String> {
     if !url.starts_with("https://github.com/blasteur1916/kuro-launcher/") {

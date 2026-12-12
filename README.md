@@ -6,7 +6,8 @@
   <p>
     <a href="https://github.com/blasteur1916/kuro-launcher/releases"><strong>Download</strong></a> ·
     <a href="https://blasteur1916.github.io/kuro-launcher/"><strong>Website</strong></a> ·
-    <a href="https://discord.gg/mnvFkqQ7j"><strong>Discord</strong></a>
+    <a href="https://discord.gg/mnvFkqQ7j"><strong>Discord</strong></a> ·
+    <a href="https://ko-fi.com/kurolauncher"><strong>Support on Ko-fi</strong></a>
   </p>
 
   <img src="website/public/screenshots/kuro-hero.png" alt="Kuro home screen: the selected game in full art with a Play button and a row of recently played games" width="100%" />
@@ -46,7 +47,12 @@ It is built with Tauri and Rust: a small native app, not an Electron wrapper.
 - **Games outside the stores:** at startup Kuro scans your drives for games installed on their own (itch.io,
   DRM-free, indies). It recognises them by their engine (Unity, Unreal, Godot, GameMaker, Ren'Py, RPG Maker),
   so apps never end up in your library. Add any `.exe` by hand too; Kuro fills in its art from the Steam store.
-- **Collections** like Steam's, favourites, search, sorting by playtime or size, and a list view.
+- **Collections** like Steam's: drag a game onto a collection to file it, or between collections to move it.
+  Favourites, search, sorting by playtime or size, and a list view.
+- **Your own cover art:** hover a cover and pick any image to replace it (one click restores the original).
+- **Game pages:** description, screenshots, minimum and recommended system requirements, developer,
+  release date, installed version and last update, always with a Play button.
+- **ProtonDB rating on Linux:** each Steam game shows how well it runs through Proton.
 - **Steam account switcher:** switch between the Steam accounts saved on the PC in one click. Steam restarts
   on the other account; Kuro never sees or stores a password.
 - **New installs show up by themselves**, without restarting Kuro.
@@ -182,6 +188,7 @@ npm run dev
 
 - **Discord:** https://discord.gg/mnvFkqQ7j
 - **Website:** https://blasteur1916.github.io/kuro-launcher/
+- **Support the project:** https://ko-fi.com/kurolauncher. Kuro is free; donations pay for the time spent on it.
 
 ## License
 

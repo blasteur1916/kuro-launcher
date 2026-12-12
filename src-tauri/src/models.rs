@@ -292,6 +292,9 @@ pub struct AppSettings {
     pub auto_update: bool,
     #[serde(default)]
     pub custom_heroes: HashMap<String, String>,
+    /// Library cover chosen by the user, per game id (image path or URL).
+    #[serde(default)]
+    pub custom_covers: HashMap<String, String>,
     #[serde(default)]
     pub capture: CaptureSettings,
     #[serde(default)]
@@ -355,6 +358,7 @@ impl Default for AppSettings {
             process_poll_secs: default_poll_secs(),
             auto_update: true,
             custom_heroes: HashMap::new(),
+            custom_covers: HashMap::new(),
             capture: CaptureSettings::default(),
             boost: BoostSettings::default(),
             game_boost_profiles: HashMap::new(),
@@ -388,7 +392,7 @@ pub struct PreferencesPayload {
     pub auto_update: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct GameDetails {
     pub appid: String,
     pub short_description: String,
@@ -399,6 +403,19 @@ pub struct GameDetails {
     pub metacritic_score: Option<u32>,
     pub screenshots: Vec<String>,
     pub header_image: String,
+    /// Long description, plain text.
+    #[serde(default)]
+    pub about: String,
+    /// PC requirements, plain text (one line per item).
+    #[serde(default)]
+    pub requirements_min: String,
+    #[serde(default)]
+    pub requirements_rec: String,
+    /// Store features: "Single-player", "Online PvP", "Full controller support"…
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub website: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

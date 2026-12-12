@@ -85,6 +85,11 @@ export interface GameDetails {
   metacritic_score: number | null;
   screenshots: string[];
   header_image: string;
+  about?: string;
+  requirements_min?: string;
+  requirements_rec?: string;
+  categories?: string[];
+  website?: string;
 }
 
 export type VideoCodec = "h264" | "hevc" | "av1";
@@ -165,6 +170,7 @@ export interface AppSettings {
   language?: AppLanguage;
   auto_update?: boolean;
   custom_heroes: Record<string, string>;
+  custom_covers?: Record<string, string>;
   capture: CaptureSettings;
   boost?: BoostSettings;
   game_boost_profiles?: Record<string, string>;

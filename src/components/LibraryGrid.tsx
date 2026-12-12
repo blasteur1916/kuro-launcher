@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Download, Gamepad2, LayoutGrid, List, Play, Plus, RotateCw, Rows3, Search, Square, Star, X } from "lucide-react";
+import { Download, Gamepad2, ImagePlus, LayoutGrid, List, Play, Plus, RotateCcw, RotateCw, Rows3, Search, Square, Star, X } from "lucide-react";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import type { Game, GameCollection, GameSource, LibrarySortMode } from "../types";
 import { formatLastPlayed, formatPlaytime, formatSize, resolveImageSrc } from "../lib/tauri";
 import { PLATFORM_LABELS, PLATFORM_ORDER } from "../lib/platforms";
@@ -24,6 +25,8 @@ interface LibraryGridProps {
   defaultSort?: LibrarySortMode;
   hasFriendsDock: boolean;
   onSelectGame: (game: Game) => void;
+  /** Opens the game's details page. */
+  onOpenDetails?: (game: Game) => void;
   onPlayGame: (game: Game) => void;
   onStopGame: (game: Game) => void;
   onToggleFavorite: (game: Game) => void;
@@ -32,6 +35,10 @@ interface LibraryGridProps {
   onOpenSettings: () => void;
   onClose: () => void;
   onRefresh?: () => void;
+  /** Games whose cover was changed by the user. */
+  customCoverIds?: Set<string>;
+  /** Sets a game's cover; an empty url restores the original. */
+  onSetCover?: (gameId: string, url: string) => Promise<void>;
   refreshing?: boolean;
 }
 
@@ -46,6 +53,10 @@ function LibraryCard({
   collections,
   onChangeCollections,
   onHover,
+  dragFrom,
+  hasCustomCover = false,
+  onChangeCover,
+  onResetCover,
 }: {
   game: Game;
   isRunning: boolean;
@@ -56,6 +67,11 @@ function LibraryCard({
   collections: GameCollection[];
   onChangeCollections: (next: GameCollection[]) => void;
   onHover?: () => void;
+  /** Section the card sits in (grouped view): makes it draggable. */
+  dragFrom?: string;
+  hasCustomCover?: boolean;
+  onChangeCover?: () => void;
+  onResetCover?: () => void;
 }) {
   const { pick } = useI18n();
   const [imgIdx, setImgIdx] = useState(0);
@@ -99,6 +115,12 @@ function LibraryCard({
       aria-label={game.name}
       data-pad-card
       onMouseEnter={onHover}
+      draggable={dragFrom !== undefined}
+      onDragStart={(e) => {
+        if (dragFrom === undefined) return;
+        e.dataTransfer.setData("application/x-kuro-game", JSON.stringify({ id: game.id, from: dragFrom }));
+        e.dataTransfer.effectAllowed = "move";
+      }}
       onFocus={onHover}
       className={`group cursor-pointer flex flex-col rounded-xl focus:outline-none ${isUninstalledSteam ? "opacity-75 hover:opacity-100" : ""}`}
       // Offscreen cards skip layout and paint until scrolled near
@@ -110,6 +132,7 @@ function LibraryCard({
             src={src}
             alt={game.name}
             onError={() => setImgIdx((prev) => prev + 1)}
+            draggable={false}
             loading="lazy"
             decoding="async"
             className="w-full h-full object-cover"
@@ -152,6 +175,40 @@ function LibraryCard({
           onChange={onChangeCollections}
           className="absolute top-2.5 right-11 transition-opacity duration-200 opacity-0 group-hover:opacity-100 group-focus:opacity-100 focus-within:opacity-100"
         />
+
+        {/* Change the cover image */}
+        {onChangeCover && (
+          <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity duration-200">
+            <button
+              type="button"
+              data-pad-skip
+              tabIndex={-1}
+              onClick={(e) => {
+                e.stopPropagation();
+                onChangeCover();
+              }}
+              title={pick("Changer l'image", "Change image", "Cambiar imagen", "Bild ändern", "Zmień obraz")}
+              className="w-7 h-7 rounded-full bg-black/60 text-white/80 hover:text-white flex items-center justify-center"
+            >
+              <ImagePlus className="w-3.5 h-3.5" />
+            </button>
+            {hasCustomCover && onResetCover && (
+              <button
+                type="button"
+                data-pad-skip
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onResetCover();
+                }}
+                title={pick("Image d'origine", "Original image", "Imagen original", "Originalbild", "Oryginalny obraz")}
+                className="w-7 h-7 rounded-full bg-black/60 text-white/80 hover:text-white flex items-center justify-center"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Favorite toggle */}
         <button
@@ -250,6 +307,7 @@ export function LibraryGrid({
   initialFilter = "all",
   defaultSort = "recent",
   onSelectGame,
+  onOpenDetails,
   onPlayGame,
   onStopGame,
   onToggleFavorite,
@@ -259,6 +317,8 @@ export function LibraryGrid({
   onClose,
   onRefresh,
   refreshing = false,
+  customCoverIds,
+  onSetCover,
 }: LibraryGridProps) {
   useEffect(() => {
     dlog("mount", "LibraryGrid mounted");
@@ -357,13 +417,14 @@ export function LibraryGrid({
         games.forEach((g) => placed.add(g.id));
         return { id: c.id, name: c.name, games };
       })
-      .filter((sec) => sec.games.length > 0);
+      // Empty collections stay listed (drop targets) unless a search narrows the list.
+      .filter((sec) => sec.games.length > 0 || !search.trim());
     const rest = filteredGames.filter((g) => !placed.has(g.id));
     if (rest.length > 0) {
       out.push({ id: "__rest", name: pick("Sans collection", "Uncategorized", "Sin colección", "Ohne Sammlung", "Bez kolekcji"), games: rest });
     }
     return out;
-  }, [grouped, filteredGames, collections, activeCollection, pick]);
+  }, [grouped, filteredGames, collections, activeCollection, search, pick]);
 
   const filters = useMemo<{ id: FilterKind; label: string }[]>(() => {
     const present = new Set<GameSource>(games.map((g) => g.source));
@@ -385,7 +446,18 @@ export function LibraryGrid({
 
   // Backdrop follows the hovered game, as in the fullscreen mode.
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const pickCover = async (gameId: string) => {
+    if (!onSetCover) return;
+    const selected = await openFileDialog({
+      multiple: false,
+      title: pick("Choisir l'image du jeu", "Choose the game's image", "Elegir la imagen del juego", "Bild des Spiels wählen", "Wybierz obraz gry"),
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
+    });
+    if (typeof selected === "string" && selected) await onSetCover(gameId, selected);
+  };
   const [moreOpen, setMoreOpen] = useState(false);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!moreOpen) return;
@@ -506,6 +578,10 @@ export function LibraryGrid({
                 <button
                   type="button"
                   onClick={() => {
+                    if (onOpenDetails) {
+                      onOpenDetails(banner);
+                      return;
+                    }
                     onSelectGame(banner);
                     onClose();
                   }}
@@ -735,12 +811,59 @@ export function LibraryGrid({
           ) : displayMode === "grid" ? (
             <div className="flex flex-col gap-7 pb-4">
               {sections.map((sec) => (
-                <section key={sec.id}>
+                <section
+                  key={sec.id}
+                  onDragOver={(e) => {
+                    if (!grouped || !e.dataTransfer.types.includes("application/x-kuro-game")) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dropTarget !== sec.id) setDropTarget(sec.id);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null);
+                  }}
+                  onDrop={(e) => {
+                    setDropTarget(null);
+                    const raw = e.dataTransfer.getData("application/x-kuro-game");
+                    if (!raw) return;
+                    e.preventDefault();
+                    const { id, from } = JSON.parse(raw) as { id: string; from: string };
+                    if (from === sec.id) return;
+                    // Onto a collection: added (and moved out of the one it came from).
+                    // Onto "Uncategorized": taken out of its collection.
+                    onChangeCollections(
+                      collections.map((c) => {
+                        if (c.id === sec.id && !c.game_ids.includes(id)) return { ...c, game_ids: [...c.game_ids, id] };
+                        if (c.id === from) return { ...c, game_ids: c.game_ids.filter((g) => g !== id) };
+                        return c;
+                      })
+                    );
+                  }}
+                  className={`rounded-2xl transition-colors ${
+                    dropTarget === sec.id ? "bg-white/[0.04] outline-dashed outline-2 outline-white/30 outline-offset-8" : ""
+                  }`}
+                >
                   {sec.name && (
                     <h3 className="mb-3 text-base font-semibold text-white/85">
                       {sec.name}
                       <span className="ml-2 text-sm font-medium text-white/35 tabular-nums">{sec.games.length}</span>
+                      {sec.id === "__rest" && collections.length > 0 && (
+                        <span className="ml-3 text-xs font-normal text-white/35">
+                          {pick(
+                            "Glissez un jeu sur une collection pour l'y ranger",
+                            "Drag a game onto a collection to file it there",
+                            "Arrastra un juego a una colección para guardarlo",
+                            "Zieh ein Spiel auf eine Sammlung, um es einzuordnen",
+                            "Przeciągnij grę na kolekcję, aby ją tam dodać"
+                          )}
+                        </span>
+                      )}
                     </h3>
+                  )}
+                  {sec.games.length === 0 && (
+                    <div className="h-28 rounded-2xl border-2 border-dashed border-white/10 flex items-center justify-center text-xs text-white/35">
+                      {pick("Déposez des jeux ici", "Drop games here", "Suelta juegos aquí", "Spiele hier ablegen", "Upuść gry tutaj")}
+                    </div>
                   )}
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-6 gap-y-7">
                     {sec.games.map((game) => (
@@ -758,6 +881,10 @@ export function LibraryGrid({
                         collections={collections}
                         onChangeCollections={onChangeCollections}
                         onHover={() => setHoveredId(game.id)}
+                        dragFrom={grouped ? sec.id : undefined}
+                        hasCustomCover={customCoverIds?.has(game.id) ?? false}
+                        onChangeCover={onSetCover ? () => void pickCover(game.id) : undefined}
+                        onResetCover={onSetCover ? () => void onSetCover(game.id, "") : undefined}
                       />
                     ))}
                   </div>

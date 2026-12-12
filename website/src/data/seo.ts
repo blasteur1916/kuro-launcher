@@ -95,7 +95,7 @@ export function getPageSeo(route: RouteView): PageSeo {
             name: "Kuro Desktop",
             applicationCategory: "GameApplication",
             operatingSystem: "Windows 10, Windows 11, macOS, Linux",
-            softwareVersion: "1.8.0",
+            softwareVersion: "2.0.0",
             license: "https://polyformproject.org/licenses/noncommercial/1.0.0/",
             featureList: [
               "Unified library: Steam, Epic Games, Riot, Battle.net, Ubisoft Connect, EA App, GOG, Xbox, Rockstar Games Launcher, RecompLauncher, Prism Launcher",

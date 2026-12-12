@@ -327,6 +327,7 @@ pub fn get_external_game_details(appid: &str, lang: &str) -> Option<GameDetails>
         metacritic_score: None,
         screenshots: shots,
         header_image: asset.hero_url.to_string(),
+        ..GameDetails::default()
     })
 }
 

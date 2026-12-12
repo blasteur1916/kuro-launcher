@@ -1,6 +1,7 @@
 import { KURO_LINKS, PALETTES, type PaletteConfig, type PaletteId } from "../data/kuroData";
 import type { ArticleId } from "../data/kuroBlog";
 import { getArticleHref, getBlogHref, getHomeHref } from "../data/seo";
+import { Heart } from "lucide-react";
 import { DiscordIcon, GitHubIcon, WindowsIcon } from "./BrandIcons";
 
 interface PillarsAndCtaProps {
@@ -286,6 +287,15 @@ export function PillarsAndCta({
                 >
                   <DiscordIcon className="w-4 h-4 text-[#9e9e9e]" />
                   <span>Join Discord</span>
+                </a>
+                <a
+                  href={KURO_LINKS.kofi}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-fit inline-flex items-center gap-2.5 hover:opacity-55 transition-opacity"
+                >
+                  <Heart className="w-4 h-4 text-[#9e9e9e]" />
+                  <span>Support Kuro on Ko-fi</span>
                 </a>
                 <a
                   href={KURO_LINKS.github}

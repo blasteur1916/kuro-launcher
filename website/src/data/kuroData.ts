@@ -85,6 +85,7 @@ export const PALETTES: Record<PaletteId, PaletteConfig> = {
 
 export const KURO_LINKS = {
   discord: "https://discord.gg/mnvFkqQ7j",
+  kofi: "https://ko-fi.com/kurolauncher",
   github: "https://github.com/blasteur1916/kuro-launcher",
   release: "https://github.com/blasteur1916/kuro-launcher/releases/latest",
 } as const;

@@ -347,6 +347,29 @@ pub async fn fetch_game_details(appid: &str, lang: &str) -> Option<GameDetails> 
         })
         .unwrap_or_default();
 
+    let text = |v: Option<&serde_json::Value>| v.and_then(|x| x.as_str()).map(html_to_text).unwrap_or_default();
+    let about = {
+        let a = text(data.get("about_the_game"));
+        let a = if a.is_empty() { text(data.get("detailed_description")) } else { a };
+        a.chars().take(6000).collect::<String>()
+    };
+    let reqs = data.get("pc_requirements");
+    let requirements_min = text(reqs.and_then(|r| r.get("minimum")));
+    let requirements_rec = text(reqs.and_then(|r| r.get("recommended")));
+    let categories = data
+        .get("categories")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.get("description").and_then(|d| d.as_str()))
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .take(10)
+                .collect()
+        })
+        .unwrap_or_default();
+    let website = data.get("website").and_then(|v| v.as_str()).unwrap_or_default().trim().to_string();
+
     let header_image = data
         .get("header_image")
         .and_then(|v| v.as_str())
@@ -363,7 +386,55 @@ pub async fn fetch_game_details(appid: &str, lang: &str) -> Option<GameDetails> 
         metacritic_score,
         screenshots,
         header_image,
+        about,
+        requirements_min,
+        requirements_rec,
+        categories,
+        website,
     })
+}
+
+/// Store HTML (descriptions, requirements) to plain text: line breaks kept,
+/// list items as "• ", tags dropped, blank lines collapsed.
+pub fn html_to_text(html: &str) -> String {
+    let mut s = html.replace('\r', "");
+    for (tag, rep) in [
+        ("<br>", "\n"),
+        ("<br/>", "\n"),
+        ("<br />", "\n"),
+        ("</p>", "\n"),
+        ("</li>", "\n"),
+        ("<li>", "• "),
+        ("</h1>", "\n"),
+        ("</h2>", "\n"),
+        ("</h3>", "\n"),
+        ("</ul>", "\n"),
+    ] {
+        s = s.replace(tag, rep).replace(&tag.to_ascii_uppercase(), rep);
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    let decoded = decode_html_entities(&out);
+    let mut lines: Vec<String> = Vec::new();
+    for line in decoded.lines() {
+        let l = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if l.is_empty() && lines.last().is_none_or(|p| p.is_empty()) {
+            continue;
+        }
+        lines.push(l);
+    }
+    while lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    lines.join("\n")
 }
 
 pub fn parse_steam_achievements_xml(appid: &str, xml: &str) -> Option<GameAchievementsSummary> {
