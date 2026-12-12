@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { motion } from "framer-motion";
-import { Download, Gamepad2, LayoutGrid, List, Play, Plus, Search, Square, Star, X } from "lucide-react";
-import type { Game, GameSource, LibrarySortMode } from "../types";
-import { formatPlaytime, formatSize, resolveImageSrc } from "../lib/tauri";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Download, Gamepad2, LayoutGrid, List, Play, Plus, RotateCw, Rows3, Search, Square, Star, X } from "lucide-react";
+import type { Game, GameCollection, GameSource, LibrarySortMode } from "../types";
+import { formatLastPlayed, formatPlaytime, formatSize, resolveImageSrc } from "../lib/tauri";
 import { PLATFORM_LABELS, PLATFORM_ORDER } from "../lib/platforms";
+import { CollectionMenu, newCollectionId } from "./CollectionMenu";
+import { GameCover, gameHeroSrc, gameLogoSrc } from "./GameCover";
 import { dlog } from "../lib/debug";
 import { fallbackArt } from "../lib/fallbackArt";
 import { OVERLAY_FADE } from "../lib/overlayMotion";
@@ -25,11 +27,14 @@ interface LibraryGridProps {
   onPlayGame: (game: Game) => void;
   onStopGame: (game: Game) => void;
   onToggleFavorite: (game: Game) => void;
+  collections: GameCollection[];
+  onChangeCollections: (next: GameCollection[]) => void;
   onOpenSettings: () => void;
   onClose: () => void;
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }
 
-const CALM: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 function LibraryCard({
   game,
@@ -38,6 +43,9 @@ function LibraryCard({
   onPlay,
   onStop,
   onToggleFavorite,
+  collections,
+  onChangeCollections,
+  onHover,
 }: {
   game: Game;
   isRunning: boolean;
@@ -45,6 +53,9 @@ function LibraryCard({
   onPlay: () => void;
   onStop: () => void;
   onToggleFavorite: () => void;
+  collections: GameCollection[];
+  onChangeCollections: (next: GameCollection[]) => void;
+  onHover?: () => void;
 }) {
   const { pick } = useI18n();
   const [imgIdx, setImgIdx] = useState(0);
@@ -87,11 +98,13 @@ function LibraryCard({
       tabIndex={0}
       aria-label={game.name}
       data-pad-card
+      onMouseEnter={onHover}
+      onFocus={onHover}
       className={`group cursor-pointer flex flex-col rounded-xl focus:outline-none ${isUninstalledSteam ? "opacity-75 hover:opacity-100" : ""}`}
       // Offscreen cards skip layout and paint until scrolled near
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 300px" }}
     >
-      <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-white/[0.04]">
+      <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-white/[0.04] transition-[transform,box-shadow] duration-200 group-hover:scale-[1.04] group-hover:shadow-[0_18px_40px_rgba(0,0,0,0.7)] group-focus:scale-[1.04] group-focus:shadow-[0_18px_40px_rgba(0,0,0,0.7)]">
         {src ? (
           <img
             src={src}
@@ -99,7 +112,7 @@ function LibraryCard({
             onError={() => setImgIdx((prev) => prev + 1)}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
+            className="w-full h-full object-cover"
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-zinc-900/80">
@@ -123,7 +136,7 @@ function LibraryCard({
         )}
 
         {/* Subtle hover vignette */}
-        <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
 
         {/* Uninstalled Steam badge */}
         {isUninstalledSteam && (
@@ -131,6 +144,14 @@ function LibraryCard({
             {pick("Non installé", "Not installed", "No instalado", "Nicht installiert")}
           </span>
         )}
+
+        {/* Collections */}
+        <CollectionMenu
+          gameId={game.id}
+          collections={collections}
+          onChange={onChangeCollections}
+          className="absolute top-2.5 right-11 transition-opacity duration-200 opacity-0 group-hover:opacity-100 group-focus:opacity-100 focus-within:opacity-100"
+        />
 
         {/* Favorite toggle */}
         <button
@@ -207,7 +228,7 @@ function LibraryCard({
         )}
       </div>
 
-      <span className="mt-2 text-xs leading-normal font-medium text-white/85 group-hover:text-white truncate transition-colors">
+      <span className="mt-2.5 text-[13px] leading-normal font-medium text-white/65 group-hover:text-white truncate transition-colors">
         {game.name}
       </span>
       {isUninstalledSteam && (
@@ -228,13 +249,16 @@ export function LibraryGrid({
   runningGameIds,
   initialFilter = "all",
   defaultSort = "recent",
-  hasFriendsDock,
   onSelectGame,
   onPlayGame,
   onStopGame,
   onToggleFavorite,
+  collections,
+  onChangeCollections,
   onOpenSettings,
   onClose,
+  onRefresh,
+  refreshing = false,
 }: LibraryGridProps) {
   useEffect(() => {
     dlog("mount", "LibraryGrid mounted");
@@ -244,6 +268,25 @@ export function LibraryGrid({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterKind>(initialFilter);
   const [sort, setSort] = useState<LibrarySortMode>(defaultSort);
+  const [activeCollection, setActiveCollection] = useState<string | null>(null);
+  const [newCollection, setNewCollection] = useState<string | null>(null);
+  const [grouped, setGrouped] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("kuro_library_grouped") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleGrouped = () => {
+    setGrouped((g) => {
+      try {
+        localStorage.setItem("kuro_library_grouped", g ? "0" : "1");
+      } catch {
+        // Ignore storage error
+      }
+      return !g;
+    });
+  };
   const [displayMode, setDisplayMode] = useState<"grid" | "list">(() => {
     try {
       return localStorage.getItem("kuro_library_view") === "list" ? "list" : "grid";
@@ -280,6 +323,9 @@ export function LibraryGrid({
     const q = search.trim().toLowerCase();
     const list = combinedGames.filter((g) => {
       if (filter === "favorites" && !g.is_favorite) return false;
+      if (activeCollection && !collections.find((c) => c.id === activeCollection)?.game_ids.includes(g.id)) {
+        return false;
+      }
       if (filter !== "all" && filter !== "favorites" && g.source !== filter) {
         return false;
       }
@@ -298,7 +344,26 @@ export function LibraryGrid({
       return b.last_played - a.last_played || a.name.localeCompare(b.name);
     });
     return list;
-  }, [combinedGames, search, filter, sort]);
+  }, [combinedGames, search, filter, sort, activeCollection, collections]);
+
+  // Grouped view: one section per collection, then the rest (like Steam's).
+  const sections = useMemo(() => {
+    if (!grouped) return [{ id: "all", name: "", games: filteredGames }];
+    const placed = new Set<string>();
+    const out = collections
+      .filter((c) => !activeCollection || c.id === activeCollection)
+      .map((c) => {
+        const games = filteredGames.filter((g) => c.game_ids.includes(g.id));
+        games.forEach((g) => placed.add(g.id));
+        return { id: c.id, name: c.name, games };
+      })
+      .filter((sec) => sec.games.length > 0);
+    const rest = filteredGames.filter((g) => !placed.has(g.id));
+    if (rest.length > 0) {
+      out.push({ id: "__rest", name: pick("Sans collection", "Uncategorized", "Sin colección", "Ohne Sammlung", "Bez kolekcji"), games: rest });
+    }
+    return out;
+  }, [grouped, filteredGames, collections, activeCollection, pick]);
 
   const filters = useMemo<{ id: FilterKind; label: string }[]>(() => {
     const present = new Set<GameSource>(games.map((g) => g.source));
@@ -317,7 +382,21 @@ export function LibraryGrid({
       ...platformFilters,
     ];
   }, [games, pick]);
-  const filterIdx = filters.findIndex((f) => f.id === filter);
+
+  // Backdrop follows the hovered game, as in the fullscreen mode.
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [moreOpen]);
+  const [logoFailed, setLogoFailed] = useState<string | null>(null);
+  const backdropGame = combinedGames.find((g) => g.id === hoveredId) ?? filteredGames[0] ?? null;
 
   const sorts: { id: LibrarySortMode; label: string }[] = [
     { id: "recent", label: pick("Récents", "Recent", "Recientes", "Zuletzt") },
@@ -326,6 +405,40 @@ export function LibraryGrid({
     { id: "size", label: pick("Taille", "Size", "Tamaño", "Größe") },
   ];
 
+  const chip = (active: boolean) =>
+    `h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+      active ? "bg-white text-zinc-950" : "bg-black/50 text-white/70 hover:text-white hover:bg-black/70"
+    }`;
+  const countOf = (id: FilterKind) =>
+    id === "all"
+      ? combinedGames.length
+      : id === "favorites"
+        ? combinedGames.filter((g) => g.is_favorite).length
+        : combinedGames.filter((g) => g.source === id).length;
+  // A few chips in the row (All, Favorites, the 3 biggest stores, the active
+  // one); the rest goes behind the "+" button.
+  const storeFilters = filters
+    .filter((f) => f.id !== "all" && f.id !== "favorites")
+    .sort((a, b) => countOf(b.id) - countOf(a.id));
+  const shownStores = storeFilters.slice(0, 3);
+  if (!shownStores.some((f) => f.id === filter)) {
+    const active = storeFilters.find((f) => f.id === filter);
+    if (active) shownStores.push(active);
+  }
+  const visibleFilters = [
+    ...filters.filter((f) => f.id === "all" || f.id === "favorites"),
+    ...shownStores,
+  ];
+  const hiddenFilters = storeFilters.filter((f) => !shownStores.includes(f));
+  const activeCollectionObj = collections.find((c) => c.id === activeCollection) ?? null;
+  const banner = backdropGame;
+  const bannerLogo = banner ? gameLogoSrc(banner) : null;
+  const bannerRunning = banner ? runningGameIds.has(banner.id) : false;
+  const tool = (active: boolean) =>
+    `w-8 h-8 rounded-full flex items-center justify-center transition ${
+      active ? "bg-white text-zinc-950" : "text-white/60 hover:text-white"
+    }`;
+
   return (
     <motion.section
       data-pad-scope
@@ -333,184 +446,286 @@ export function LibraryGrid({
       initial="hidden"
       animate="shown"
       exit="leave"
-      className={`fixed inset-0 z-20 flex flex-col bg-zinc-950/96 pl-28 pt-[74px] pb-8 overflow-hidden ${
-        hasFriendsDock ? "pr-28" : "pr-10"
-      }`}
+      className="fixed inset-0 z-20 flex flex-col bg-zinc-950 pt-[84px] overflow-hidden"
     >
-      <div className="max-w-7xl mx-auto w-full flex flex-col flex-1 min-h-0">
-        {/* Clean single-line header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/10">
-          <div className="flex flex-wrap items-center gap-5">
-            <h2 className="text-lg font-semibold text-white tracking-tight">
-              {pick("Bibliothèque", "Library", "Biblioteca", "Bibliothek")}{" "}
-              <span className="text-xs font-mono text-white/40 ml-1">
-                {filteredGames.length}
-              </span>
-            </h2>
+      {/* Page-wide art of the hovered game, fading into the page like the home screen */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[78vh]">
+        <AnimatePresence initial={false}>
+          {banner && (
+            <motion.img
+              key={banner.id}
+              src={gameHeroSrc(banner)}
+              alt=""
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 0.55 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.45 }}
+              onError={(e) => (e.currentTarget.style.display = "none")}
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          )}
+        </AnimatePresence>
+        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/75 to-zinc-950/10" />
+        <div className="absolute inset-0 bg-gradient-to-r from-zinc-950/85 via-zinc-950/30 to-transparent" />
+      </div>
 
-            <div className="relative inline-grid auto-cols-fr grid-flow-col rounded-full bg-white/[0.06] p-[3px]">
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-[3px] left-[3px]"
-                style={{ width: `calc((100% - 6px) / ${filters.length})` }}
-              >
-                <motion.span
-                  className="block h-full rounded-full bg-white shadow-sm"
-                  initial={false}
-                  animate={{ x: `${filterIdx * 100}%` }}
-                  transition={{ duration: 0.35, ease: CALM }}
+      <div className="relative flex flex-col flex-1 min-h-0">
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-[4vw] pb-10">
+          {/* Hovered game, presented like the home hero */}
+          {banner && (
+            <div className="pt-[6vh] pb-8 min-h-[34vh] flex flex-col justify-end items-start">
+              {bannerLogo && logoFailed !== banner.id ? (
+                <img
+                  key={banner.id}
+                  src={bannerLogo}
+                  alt={banner.name}
+                  onError={() => setLogoFailed(banner.id)}
+                  className="max-h-[13vh] max-w-[380px] object-contain object-left drop-shadow-[0_6px_20px_rgba(0,0,0,0.6)]"
                 />
-              </span>
-              {filters.map((f) => {
-                const active = filter === f.id;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setFilter(f.id)}
-                    className={`relative z-[1] h-7 px-3.5 rounded-full text-xs font-semibold transition-colors ${
-                      active ? "text-zinc-950" : "text-white/60 hover:text-white"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-white/40 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={pick("Rechercher...", "Search...", "Buscar...", "Suchen...")}
-                className="pl-9 pr-3.5 h-8 w-44 rounded-full bg-white/[0.06] text-xs text-white placeholder:text-white/35 focus:outline-none focus:bg-white/[0.11] transition-colors"
-              />
-            </div>
-
-            {onToggleShowUninstalled && (
-              <button
-                type="button"
-                onClick={onToggleShowUninstalled}
-                title={pick(
-                  "Afficher les jeux Steam non installés",
-                  "Show uninstalled Steam games",
-                  "Mostrar juegos de Steam no instalados",
-                  "Nicht installierte Steam-Spiele anzeigen"
-                )}
-                className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-medium transition ${
-                  showUninstalled
-                    ? "bg-white text-zinc-950 font-semibold"
-                    : "bg-white/[0.06] text-white/70 hover:text-white hover:bg-white/[0.12]"
-                }`}
-              >
-                <Download className={`w-3.5 h-3.5 ${loadingUninstalled ? "animate-bounce" : ""}`} />
-                <span>
-                  {loadingUninstalled
-                    ? pick("Chargement...", "Loading...")
-                    : pick("Non installés", "Uninstalled", "No instalados", "Nicht installiert")}
+              ) : (
+                <span className="text-[clamp(2rem,3.6vw,3.4rem)] font-extrabold leading-none tracking-tight text-white max-w-[55vw] [text-shadow:0_4px_18px_rgba(0,0,0,0.75)]">
+                  {banner.name}
                 </span>
-              </button>
-            )}
+              )}
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-white/70">
+                <span className="font-semibold text-white">{PLATFORM_LABELS[banner.source] ?? banner.source}</span>
+                {banner.playtime_minutes > 0 && <span>{formatPlaytime(banner.playtime_minutes)}</span>}
+                {banner.last_played > 0 && <span>{formatLastPlayed(banner.last_played)}</span>}
+              </div>
+              <div className="mt-5 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => (bannerRunning ? onStopGame(banner) : onPlayGame(banner))}
+                  className="h-12 px-9 rounded-full bg-white text-zinc-950 inline-flex items-center gap-2.5 text-[15px] font-bold hover:bg-zinc-200 transition"
+                >
+                  {bannerRunning ? <Square className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+                  {bannerRunning
+                    ? pick("Arrêter", "Stop", "Detener", "Beenden", "Zatrzymaj")
+                    : pick("Jouer", "Play", "Jugar", "Spielen", "Graj")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectGame(banner);
+                    onClose();
+                  }}
+                  className="h-12 px-6 rounded-full bg-black/50 hover:bg-white/15 text-[15px] font-semibold text-white transition"
+                >
+                  {pick("Voir la fiche", "View details", "Ver detalles", "Details", "Szczegóły")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(banner)}
+                  title={pick("Favori", "Favorite", "Favorito", "Favorit", "Ulubione")}
+                  className="w-12 h-12 rounded-full bg-black/50 hover:bg-white/15 flex items-center justify-center transition"
+                >
+                  <Star className={`w-[18px] h-[18px] ${banner.is_favorite ? "fill-white text-white" : "text-white/85"}`} />
+                </button>
+              </div>
+            </div>
+          )}
 
-            <div className="inline-flex rounded-full bg-white/[0.06] p-0.5 gap-0.5">
-              {sorts.map((s) => {
-                const on = sort === s.id;
-                return (
+          {/* Filters as one row of chips, tools on the right */}
+          <div className="py-3 flex items-start gap-3">
+            <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
+              {visibleFilters.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === f.id && !activeCollection}
+                  onClick={() => {
+                    setFilter(f.id);
+                    setActiveCollection(null);
+                  }}
+                  className={chip(filter === f.id && !activeCollection)}
+                >
+                  {f.label}
+                  <span className="ml-1.5 tabular-nums opacity-50">{countOf(f.id)}</span>
+                </button>
+              ))}
+              {activeCollectionObj && (
+                <button type="button" onClick={() => setActiveCollection(null)} className={chip(true)}>
+                  {activeCollectionObj.name}
+                  <span className="ml-1.5 tabular-nums opacity-50">{activeCollectionObj.game_ids.length}</span>
+                </button>
+              )}
+
+              {/* Everything else (other stores, collections) behind one button */}
+              <div ref={moreRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen((o) => !o)}
+                  title={pick("Plus de filtres et collections", "More filters and collections", "Más filtros y colecciones", "Mehr Filter und Sammlungen", "Więcej filtrów i kolekcji")}
+                  className={`h-8 min-w-8 px-2.5 rounded-full inline-flex items-center justify-center gap-1 text-xs font-semibold transition ${
+                    moreOpen ? "bg-white text-zinc-950" : "bg-black/50 text-white/70 hover:text-white hover:bg-black/70"
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {hiddenFilters.length + collections.length > 0 && (
+                    <span className="tabular-nums">{hiddenFilters.length + collections.length}</span>
+                  )}
+                </button>
+                {moreOpen && (
+                  <div className="absolute left-0 top-10 z-30 w-64 max-h-[60vh] overflow-y-auto no-scrollbar rounded-2xl bg-zinc-900 shadow-[0_24px_64px_rgba(0,0,0,0.8)] p-1.5">
+                    {hiddenFilters.length > 0 && (
+                      <>
+                        <div className="px-3 pt-2 pb-1 text-[11px] font-semibold text-white/40">
+                          {pick("Plateformes", "Platforms", "Plataformas", "Plattformen", "Platformy")}
+                        </div>
+                        {hiddenFilters.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => {
+                              setFilter(f.id);
+                              setActiveCollection(null);
+                              setMoreOpen(false);
+                            }}
+                            className="w-full h-9 px-3 rounded-xl flex items-center justify-between text-sm text-white/80 hover:text-white hover:bg-white/[0.06]"
+                          >
+                            <span className="truncate">{f.label}</span>
+                            <span className="text-xs tabular-nums text-white/35">{countOf(f.id)}</span>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    <div className="px-3 pt-2 pb-1 text-[11px] font-semibold text-white/40">
+                      {pick("Collections", "Collections", "Colecciones", "Sammlungen", "Kolekcje")}
+                    </div>
+                    {collections.map((c) => (
+                      <span key={c.id} className="group/chip relative block">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilter("all");
+                            setActiveCollection(c.id);
+                            setMoreOpen(false);
+                          }}
+                          className={`w-full h-9 px-3 rounded-xl flex items-center justify-between text-sm hover:bg-white/[0.06] ${
+                            activeCollection === c.id ? "text-white font-semibold" : "text-white/80 hover:text-white"
+                          }`}
+                        >
+                          <span className="truncate">{c.name}</span>
+                          <span className="text-xs tabular-nums text-white/35 group-hover/chip:opacity-0">{c.game_ids.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          title={pick("Supprimer la collection", "Delete collection", "Eliminar colección", "Sammlung löschen", "Usuń kolekcję")}
+                          onClick={() => {
+                            if (activeCollection === c.id) setActiveCollection(null);
+                            onChangeCollections(collections.filter((x) => x.id !== c.id));
+                          }}
+                          className="absolute right-2 top-2 w-5 h-5 rounded-full hidden group-hover/chip:flex items-center justify-center text-white/45 hover:text-white"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                    {newCollection === null ? (
+                      <button
+                        type="button"
+                        onClick={() => setNewCollection("")}
+                        className="w-full h-9 px-3 rounded-xl flex items-center gap-2 text-sm text-white/55 hover:text-white hover:bg-white/[0.06]"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {pick("Nouvelle collection", "New collection", "Nueva colección", "Neue Sammlung", "Nowa kolekcja")}
+                      </button>
+                    ) : (
+                      <input
+                        autoFocus
+                        value={newCollection}
+                        onChange={(e) => setNewCollection(e.target.value)}
+                        onBlur={() => setNewCollection(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setNewCollection(null);
+                          if (e.key === "Enter" && newCollection.trim()) {
+                            onChangeCollections([...collections, { id: newCollectionId(), name: newCollection.trim(), game_ids: [] }]);
+                            setNewCollection(null);
+                          }
+                          e.stopPropagation();
+                        }}
+                        placeholder={pick("Nom de la collection", "Collection name", "Nombre de la colección", "Name der Sammlung", "Nazwa kolekcji")}
+                        className="w-full h-9 px-3 rounded-xl bg-white/[0.06] text-sm text-white placeholder:text-white/35 focus:outline-none"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={pick("Rechercher...", "Search...", "Buscar...", "Suchen...", "Szukaj...")}
+                  className="w-44 h-8 pl-8 pr-3 rounded-full bg-black/50 text-xs text-white placeholder:text-white/35 focus:outline-none focus:bg-black/70"
+                />
+              </div>
+              <div className="inline-flex rounded-full bg-black/50 p-0.5 gap-0.5">
+                {sorts.map((s) => (
                   <button
                     key={s.id}
                     type="button"
                     onClick={() => setSort(s.id)}
                     className={`px-3 h-7 rounded-full text-xs font-medium transition ${
-                      on
-                        ? "bg-white text-zinc-950 font-semibold"
-                        : "text-white/60 hover:text-white"
+                      sort === s.id ? "bg-white text-zinc-950 font-semibold" : "text-white/60 hover:text-white"
                     }`}
                   >
                     {s.label}
                   </button>
-                );
-              })}
-            </div>
-
-            {onToggleShowUninstalled && (
-              <button
-                type="button"
-                onClick={onToggleShowUninstalled}
-                title={pick(
-                  "Afficher les jeux Steam non installés",
-                  "Show uninstalled Steam games",
-                  "Mostrar juegos de Steam no instalados",
-                  "Nicht installierte Steam-Spiele anzeigen"
+                ))}
+              </div>
+              <div className="inline-flex rounded-full bg-black/50 p-0.5 gap-0.5">
+                <button type="button" onClick={() => handleSetDisplayMode("grid")} className={tool(displayMode === "grid")} title={pick("Vue grille", "Grid view", "Vista de cuadrícula", "Rasteransicht", "Siatka")}>
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </button>
+                <button type="button" onClick={() => handleSetDisplayMode("list")} className={tool(displayMode === "list")} title={pick("Vue liste", "List view", "Vista de lista", "Listenansicht", "Lista")}>
+                  <List className="w-3.5 h-3.5" />
+                </button>
+                {collections.length > 0 && (
+                  <button type="button" onClick={toggleGrouped} className={tool(grouped)} title={pick("Grouper par collection", "Group by collection", "Agrupar por colección", "Nach Sammlung gruppieren", "Grupuj według kolekcji")}>
+                    <Rows3 className="w-3.5 h-3.5" />
+                  </button>
                 )}
-                className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-medium transition ${
-                  showUninstalled
-                    ? "bg-white text-zinc-950 font-semibold"
-                    : "bg-white/[0.06] text-white/70 hover:text-white hover:bg-white/[0.12]"
-                }`}
-              >
-                <Download className={`w-3.5 h-3.5 ${loadingUninstalled ? "animate-bounce" : ""}`} />
-                <span>
-                  {loadingUninstalled
-                    ? pick("Chargement...", "Loading...")
-                    : pick("Non installés", "Uninstalled", "No instalados", "Nicht installiert")}
-                </span>
-              </button>
-            )}
-
-            <div className="inline-flex rounded-full bg-white/[0.06] p-0.5 gap-0.5">
+              </div>
+              {onToggleShowUninstalled && (
+                <button
+                  type="button"
+                  onClick={onToggleShowUninstalled}
+                  title={pick("Jeux non installés", "Uninstalled games", "Juegos no instalados", "Nicht installierte Spiele", "Niezainstalowane gry")}
+                  className={`w-9 h-9 rounded-full flex items-center justify-center transition ${
+                    showUninstalled ? "bg-white text-zinc-950" : "bg-black/50 text-white/60 hover:text-white"
+                  }`}
+                >
+                  <Download className={`w-4 h-4 ${loadingUninstalled ? "animate-bounce" : ""}`} />
+                </button>
+              )}
+              {onRefresh && (
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  title={pick("Actualiser la bibliothèque", "Refresh library", "Actualizar biblioteca", "Bibliothek aktualisieren", "Odśwież bibliotekę")}
+                  className="w-9 h-9 rounded-full bg-black/50 text-white/60 hover:text-white flex items-center justify-center transition"
+                >
+                  <RotateCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => handleSetDisplayMode("grid")}
-                title={pick("Vue grille", "Grid view", "Vista de cuadrícula", "Rasteransicht")}
-                className={`w-7 h-7 rounded-full flex items-center justify-center transition ${
-                  displayMode === "grid"
-                    ? "bg-white text-zinc-950"
-                    : "text-white/60 hover:text-white"
-                }`}
+                onClick={onOpenSettings}
+                title={pick("Ajouter un jeu (.exe)", "Add a game (.exe)", "Añadir juego (.exe)", "Spiel hinzufügen (.exe)", "Dodaj grę (.exe)")}
+                className="w-9 h-9 rounded-full bg-black/50 text-white/60 hover:text-white flex items-center justify-center transition"
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetDisplayMode("list")}
-                title={pick("Vue liste", "List view", "Vista de lista", "Listenansicht")}
-                className={`w-7 h-7 rounded-full flex items-center justify-center transition ${
-                  displayMode === "list"
-                    ? "bg-white text-zinc-950"
-                    : "text-white/60 hover:text-white"
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
               </button>
             </div>
-
-            <button
-              onClick={onOpenSettings}
-              title={pick("Ajouter un exécutable (.exe)", "Add executable (.exe)", "Añadir ejecutable (.exe)", "Programm hinzufügen (.exe)")}
-              className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-medium text-white transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>.exe</span>
-            </button>
-
-            <button
-              onClick={onClose}
-              title={pick("Fermer (Échap)", "Close (Esc)", "Cerrar (Esc)", "Schließen (Esc)")}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 transition"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
-        </div>
 
-        {/* Poster grid or Steam-style List */}
-        <div className="flex-1 overflow-y-auto no-scrollbar pt-6 pr-1">
+          <div className="pt-4">
           {filteredGames.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center">
               <p className="text-sm text-white/45">
@@ -518,130 +733,174 @@ export function LibraryGrid({
               </p>
             </div>
           ) : displayMode === "grid" ? (
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-5 pb-4">
-              {filteredGames.map((game) => (
-                <LibraryCard
-                  key={game.id}
-                  game={game}
-                  isRunning={runningGameIds.has(game.id)}
-                  onSelect={() => {
-                    onSelectGame(game);
-                    onClose();
-                  }}
-                  onPlay={() => onPlayGame(game)}
-                  onStop={() => onStopGame(game)}
-                  onToggleFavorite={() => onToggleFavorite(game)}
-                />
+            <div className="flex flex-col gap-7 pb-4">
+              {sections.map((sec) => (
+                <section key={sec.id}>
+                  {sec.name && (
+                    <h3 className="mb-3 text-base font-semibold text-white/85">
+                      {sec.name}
+                      <span className="ml-2 text-sm font-medium text-white/35 tabular-nums">{sec.games.length}</span>
+                    </h3>
+                  )}
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-6 gap-y-7">
+                    {sec.games.map((game) => (
+                      <LibraryCard
+                        key={game.id}
+                        game={game}
+                        isRunning={runningGameIds.has(game.id)}
+                        onSelect={() => {
+                          onSelectGame(game);
+                          onClose();
+                        }}
+                        onPlay={() => onPlayGame(game)}
+                        onStop={() => onStopGame(game)}
+                        onToggleFavorite={() => onToggleFavorite(game)}
+                        collections={collections}
+                        onChangeCollections={onChangeCollections}
+                        onHover={() => setHoveredId(game.id)}
+                      />
+                    ))}
+                  </div>
+                </section>
               ))}
             </div>
           ) : (
-            <div className="flex flex-col gap-1 pb-6">
-              {filteredGames.map((game) => {
-                const running = runningGameIds.has(game.id);
-                const isUninstalled = game.source === "steam" && !game.install_dir;
-                const iconSrc = resolveImageSrc(game.cover_url || game.icon_url || game.hero_url) || fallbackArt(game);
-                return (
-                  <div
-                    key={game.id}
-                    onClick={() => {
-                      onSelectGame(game);
-                      onClose();
-                    }}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                      if (running) onStopGame(game);
-                      else onPlayGame(game);
-                    }}
-                    className={`group flex items-center gap-4 px-3 py-2 rounded-xl hover:px-4 hover:py-3 hover:bg-white/[0.08] cursor-pointer transition-[padding,background-color] duration-150 ${
-                      isUninstalled ? "opacity-80 hover:opacity-100" : ""
-                    }`}
-                  >
-                    <div className="w-9 h-9 group-hover:w-14 group-hover:h-14 rounded-lg bg-zinc-900 overflow-hidden shrink-0 flex items-center justify-center transition-[width,height] duration-150">
-                      <img
-                        src={iconSrc}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
+            <div className="pb-6">
+              <div className="grid grid-cols-[minmax(0,1fr)_110px_90px_90px_150px] items-center gap-4 px-3 pb-2 text-[11px] font-medium text-white/35">
+                <span>{pick("Jeu", "Game", "Juego", "Spiel", "Gra")}</span>
+                <span>{pick("Dernière session", "Last played", "Última sesión", "Zuletzt", "Ostatnio")}</span>
+                <span className="text-right">{pick("Temps", "Playtime", "Tiempo", "Spielzeit", "Czas")}</span>
+                <span className="text-right">{pick("Taille", "Size", "Tamaño", "Größe", "Rozmiar")}</span>
+                <span />
+              </div>
+              {sections.flatMap((sec) => [
+                ...(sec.name
+                  ? [
+                      <h3 key={`h-${sec.id}`} className="mt-5 mb-2 px-3 text-base font-semibold text-white/85">
+                        {sec.name}
+                        <span className="ml-2 text-sm font-medium text-white/35 tabular-nums">{sec.games.length}</span>
+                      </h3>,
+                    ]
+                  : []),
+                ...sec.games.map((game) => {
+                  const running = runningGameIds.has(game.id);
+                  const isUninstalled = game.source === "steam" && !game.install_dir;
+                  return (
+                    <div
+                      key={game.id}
+                      data-pad-card
+                      tabIndex={0}
+                      onMouseEnter={() => setHoveredId(game.id)}
+                      onFocus={() => setHoveredId(game.id)}
+                      onClick={() => {
+                        onSelectGame(game);
+                        onClose();
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        if (running) onStopGame(game);
+                        else onPlayGame(game);
+                      }}
+                      className={`group grid grid-cols-[minmax(0,1fr)_110px_90px_90px_150px] items-center gap-4 px-3 py-2 rounded-xl cursor-pointer outline-none transition-colors hover:bg-white/[0.06] focus:bg-white/[0.06] ${
+                        isUninstalled ? "opacity-70 hover:opacity-100" : ""
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="relative w-10 aspect-[2/3] rounded-md overflow-hidden bg-zinc-900 shrink-0 ring-0 group-hover:ring-2 group-hover:ring-white transition-shadow">
+                          <GameCover game={game} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-white/85 group-hover:text-white truncate">
+                            {game.name}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-2 text-xs text-white/40">
+                            <span>{PLATFORM_LABELS[game.source]}</span>
+                            {running && (
+                              <span className="px-1.5 py-px rounded-full bg-white text-zinc-950 text-[10px] font-semibold">
+                                {pick("En cours", "Running", "En curso", "Läuft", "Uruchomiona")}
+                              </span>
+                            )}
+                            {isUninstalled && (
+                              <span className="text-amber-300/80">
+                                {pick("Non téléchargé", "Not downloaded", "No descargado", "Nicht heruntergeladen", "Nie pobrano")}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
 
-                    <div className="flex-1 min-w-0 flex items-center gap-2.5">
-                      <span className="text-sm leading-normal font-semibold text-white/90 group-hover:text-white truncate">
-                        {game.name}
+                      <span className="text-xs text-white/45 truncate">
+                        {game.last_played > 0 ? formatLastPlayed(game.last_played) : "—"}
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-white/[0.07] text-[10px] font-semibold uppercase text-white/60 group-hover:text-white/85 shrink-0">
-                        {PLATFORM_LABELS[game.source]}
+                      <span className="text-xs text-white/60 tabular-nums text-right">
+                        {game.playtime_minutes > 0 ? formatPlaytime(game.playtime_minutes) : "—"}
                       </span>
-                      {isUninstalled && (
-                        <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/25 text-[10px] font-semibold text-amber-300 shrink-0">
-                          {pick("Non téléchargé", "Not downloaded", "No descargado", "Nicht heruntergeladen")}
-                        </span>
-                      )}
-                    </div>
+                      <span className="text-xs text-white/40 tabular-nums text-right">
+                        {game.size_on_disk > 0 ? formatSize(game.size_on_disk) : "—"}
+                      </span>
 
-                    <span className="hidden sm:inline text-xs font-mono text-white/45 group-hover:text-white/75 tabular-nums w-20 text-right shrink-0">
-                      {game.size_on_disk > 0 ? formatSize(game.size_on_disk) : "—"}
-                    </span>
-
-                    <span className="text-xs font-mono text-white/60 group-hover:text-white tabular-nums w-20 text-right shrink-0">
-                      {game.playtime_minutes > 0 ? formatPlaytime(game.playtime_minutes) : "—"}
-                    </span>
-
-                    <div className="flex items-center justify-end gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleFavorite(game);
-                        }}
-                        title={game.is_favorite ? "Retirer des favoris" : "Ajouter aux favoris"}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center transition ${
-                          game.is_favorite
-                            ? "text-amber-400"
-                            : "text-white/35 opacity-0 group-hover:opacity-100 hover:text-white"
-                        }`}
-                      >
-                        <Star className={`w-3.5 h-3.5 ${game.is_favorite ? "fill-amber-400" : ""}`} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (running) onStopGame(game);
-                          else onPlayGame(game);
-                        }}
-                        className={`h-8 px-3.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 ${
-                          running
-                            ? "bg-white/20 text-white hover:bg-white/30"
-                            : isUninstalled
-                              ? "bg-white/10 border border-white/15 text-white hover:bg-white hover:text-zinc-950"
-                              : "bg-white text-zinc-950 opacity-0 group-hover:opacity-100 hover:bg-zinc-100"
-                        }`}
-                      >
-                        {running ? (
-                          <>
+                      <div className="flex items-center justify-end gap-1">
+                        <CollectionMenu
+                          gameId={game.id}
+                          collections={collections}
+                          onChange={onChangeCollections}
+                          className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+                        />
+                        <button
+                          type="button"
+                          data-pad-action="favorite"
+                          tabIndex={-1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFavorite(game);
+                          }}
+                          title={
+                            game.is_favorite
+                              ? pick("Retirer des favoris", "Remove from favorites", "Quitar de favoritos", "Aus Favoriten entfernen", "Usuń z ulubionych")
+                              : pick("Ajouter aux favoris", "Add to favorites", "Añadir a favoritos", "Zu Favoriten hinzufügen", "Dodaj do ulubionych")
+                          }
+                          className={`w-8 h-8 rounded-full flex items-center justify-center transition ${
+                            game.is_favorite ? "text-white" : "text-white/40 opacity-0 group-hover:opacity-100 hover:text-white"
+                          }`}
+                        >
+                          <Star className={`w-3.5 h-3.5 ${game.is_favorite ? "fill-white" : ""}`} />
+                        </button>
+                        <button
+                          type="button"
+                          data-pad-action="play"
+                          tabIndex={-1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (running) onStopGame(game);
+                            else onPlayGame(game);
+                          }}
+                          className={`h-8 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                            running
+                              ? "bg-white/15 text-white hover:bg-white/25"
+                              : "bg-white text-zinc-950 hover:bg-zinc-200 opacity-0 group-hover:opacity-100 group-focus:opacity-100"
+                          }`}
+                        >
+                          {running ? (
                             <Square className="w-2.5 h-2.5 fill-current" />
-                            <span>{pick("Stop", "Stop", "Detener", "Stop")}</span>
-                          </>
-                        ) : isUninstalled ? (
-                          <>
+                          ) : isUninstalled ? (
                             <Download className="w-3 h-3" />
-                            <span>{pick("Installer", "Install", "Instalar", "Installieren")}</span>
-                          </>
-                        ) : (
-                          <>
+                          ) : (
                             <Play className="w-2.5 h-2.5 fill-current" />
-                            <span>{pick("Jouer", "Play", "Jugar", "Spielen")}</span>
-                          </>
-                        )}
-                      </button>
+                          )}
+                          {running
+                            ? pick("Arrêter", "Stop", "Detener", "Beenden", "Zatrzymaj")
+                            : isUninstalled
+                              ? pick("Installer", "Install", "Instalar", "Installieren", "Zainstaluj")
+                              : pick("Jouer", "Play", "Jugar", "Spielen", "Graj")}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                }),
+              ])}
             </div>
           )}
+          </div>
         </div>
       </div>
     </motion.section>

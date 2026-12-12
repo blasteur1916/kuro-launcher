@@ -13,7 +13,7 @@ fn settings_file_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_config_dir()
-        .map_err(|e| format!("Impossible d'accéder au dossier config: {e}"))?;
+        .map_err(|e| crate::tr!("Impossible d'accéder au dossier config: {e}", "Can't access the config folder: {e}"))?;
     Ok(dir.join("launcher_data.json"))
 }
 
@@ -48,18 +48,18 @@ pub fn save_settings_to_disk(app: &AppHandle, settings: &AppSettings) -> Result<
     let path = settings_file_path(app)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
-            .map_err(|e| format!("Impossible de créer le dossier config: {e}"))?;
+            .map_err(|e| crate::tr!("Impossible de créer le dossier config: {e}", "Can't create the config folder: {e}"))?;
     }
     let json = serde_json::to_string_pretty(settings)
-        .map_err(|e| format!("Erreur sérialisation JSON: {e}"))?;
+        .map_err(|e| crate::tr!("Erreur sérialisation JSON: {e}", "JSON serialization error: {e}"))?;
 
     // Held across the write so concurrent saves land in order and the cache
     // always matches the file.
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     // Write-then-rename: a crash mid-save leaves the previous file intact.
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json).map_err(|e| format!("Erreur écriture config: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("Erreur écriture config: {e}"))?;
+    fs::write(&tmp, json).map_err(|e| crate::tr!("Erreur écriture config: {e}", "Writing the config failed: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| crate::tr!("Erreur écriture config: {e}", "Writing the config failed: {e}"))?;
     *cache = Some(settings.clone());
     Ok(())
 }

@@ -204,7 +204,7 @@ export function BoostPanel({
   return (
     <div className="flex flex-col gap-5 pb-6">
       {/* Session status */}
-      <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] p-5 flex flex-col gap-5">
+      <div className="rounded-2xl bg-white/[0.04] p-5 flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="text-xs font-medium text-white/45 uppercase tracking-wider">Boost</div>
@@ -254,7 +254,7 @@ export function BoostPanel({
             />
             <Stat
               label={pick("Mémoire libre", "Free memory", "Memoria libre", "Freier Speicher", "Wolna pamięć")}
-              value={`${boostStatus.ram_available_gb.toFixed(1)} Go`}
+              value={`${boostStatus.ram_available_gb.toFixed(1)} ${pick("Go", "GB", "GB", "GB", "GB")}`}
               hint={
                 boostStatus.ram_freed_mb > 0
                   ? pick(`${boostStatus.ram_freed_mb} Mo récupérés`, `${boostStatus.ram_freed_mb} MB reclaimed`, `${boostStatus.ram_freed_mb} MB recuperados`, `${boostStatus.ram_freed_mb} MB zurückgeholt`, `odzyskano ${boostStatus.ram_freed_mb} MB`)
@@ -372,7 +372,7 @@ export function BoostPanel({
       </div>
 
       {/* Auto-detection of games started outside Kuro */}
-      <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] px-5 py-4 flex items-center justify-between gap-4">
+      <div className="rounded-2xl bg-white/[0.03] px-5 py-4 flex items-center justify-between gap-4">
         <div>
           <div className="text-sm font-medium text-white">
             {pick("Détecter aussi les jeux lancés hors de Kuro", "Also detect games started outside Kuro", "Detectar también juegos abiertos fuera de Kuro", "Auch außerhalb von Kuro gestartete Spiele erkennen", "Wykrywaj też gry uruchomione poza Kuro")}
@@ -403,7 +403,7 @@ export function BoostPanel({
       </div>
 
       {/* Advanced */}
-      <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] overflow-hidden">
+      <div className="rounded-2xl bg-white/[0.03] overflow-hidden">
         <button
           type="button"
           onClick={() => setAdvancedOpen((o) => !o)}

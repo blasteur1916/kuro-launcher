@@ -348,7 +348,7 @@ pub fn parse_powercfg_active_scheme(output: &str) -> Option<(String, String)> {
         if close > open {
             rest[open + 1..close].trim().to_string()
         } else {
-            "Personnalisé".to_string()
+            crate::tr!("Personnalisé", "Custom")
         }
     } else {
         "Standard".to_string()
@@ -368,7 +368,7 @@ fn get_active_power_scheme() -> (String, String) {
             return parsed;
         }
     }
-    (String::new(), "Équilibré".to_string())
+    (String::new(), crate::tr!("Équilibré", "Balanced"))
 }
 
 #[cfg(target_os = "windows")]
@@ -803,6 +803,59 @@ fn set_process_eco_qos(pid: u32, mode: EcoQosMode) -> bool {
     }
 }
 
+/// While a game runs, Kuro's own UI (its WebView2 processes) drops to EcoQoS
+/// and below-normal priority so it never competes with the game; restored
+/// when the game closes. The capture ffmpeg is not a WebView2 process and is
+/// left alone, so clips keep their frame rate.
+#[cfg(target_os = "windows")]
+pub fn set_launcher_in_background(on: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+    if ACTIVE.swap(on, Ordering::Relaxed) == on {
+        return;
+    }
+    let self_pid = sysinfo::Pid::from_u32(std::process::id());
+    let mut sys = sys_monitor_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let descends_from_kuro = |mut pid: sysinfo::Pid| {
+        for _ in 0..8 {
+            match sys.process(pid).and_then(|p| p.parent()) {
+                Some(parent) if parent == self_pid => return true,
+                Some(parent) => pid = parent,
+                None => return false,
+            }
+        }
+        false
+    };
+    for (pid, proc_info) in sys.processes() {
+        let name = proc_info.name().to_string_lossy().to_ascii_lowercase();
+        if !name.contains("msedgewebview2") || !descends_from_kuro(*pid) {
+            continue;
+        }
+        let raw = pid.as_u32();
+        if on {
+            let _ = set_process_eco_qos(raw, EcoQosMode::Enable);
+            let _ = set_pid_priority(raw, BELOW_NORMAL_PRIORITY_CLASS);
+        } else {
+            let _ = set_process_eco_qos(raw, EcoQosMode::Default);
+            let _ = set_pid_priority(raw, NORMAL_PRIORITY_CLASS);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_launcher_in_background(_on: bool) {}
+
+/// Puts one of Kuro's own helper processes (OCR ffmpeg) in EcoQoS, so
+/// Windows keeps it on efficiency cores and off the game's.
+#[cfg(target_os = "windows")]
+pub fn eco_qos_helper(pid: u32) {
+    let _ = set_process_eco_qos(pid, EcoQosMode::Enable);
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn eco_qos_helper(_pid: u32) {}
+
 #[cfg(target_os = "windows")]
 fn set_process_cpu_sets(pid: u32, cpu_set_ids: Option<&[u32]>) -> bool {
     unsafe {
@@ -1209,7 +1262,7 @@ pub fn apply_windows_baseline_tweaks(settings: &BoostSettings) -> BoostStatus {
     }
     let mut guard = runtime_mutex().lock().unwrap_or_else(|e| e.into_inner());
     guard.last_boost_summary =
-        "Configuration Windows Gaming & DirectFlip appliquée".to_string();
+        crate::tr!("Configuration Windows Gaming & DirectFlip appliquée", "Windows gaming settings & DirectFlip applied");
     build_status_snapshot(&guard)
 }
 
@@ -1308,8 +1361,8 @@ pub fn activate_boost_for_launch(
 
     guard.active = true;
     guard.boosted_game = Some(game_name.to_string());
-    guard.last_boost_summary = format!(
-        "{game_name} · +{} Mo RAM · {} app(s) contenues",
+    guard.last_boost_summary = crate::tr!(
+        "{game_name} · +{} Mo RAM · {} app(s) contenues", "{game_name} · +{} MB RAM · {} app(s) held back",
         guard.ram_freed_mb,
         guard.throttled_pids.len().max(guard.eco_qos_pids.len())
     );
@@ -1323,6 +1376,9 @@ pub fn maintain_boost_for_running_game(
     game_pids: &[u32],
     exe_path: Option<&str>,
 ) {
+    if bench_hold() {
+        return;
+    }
     let mut guard = runtime_mutex().lock().unwrap_or_else(|e| e.into_inner());
     let first_activation = guard.boosted_game.as_deref() != Some(game_name);
 
@@ -1347,8 +1403,8 @@ pub fn maintain_boost_for_running_game(
 
     guard.active = true;
     guard.boosted_game = Some(game_name.to_string());
-    guard.last_boost_summary = format!(
-        "{game_name} · {} processus prioritaires · {} app(s) contenues · Timer {:.2}ms",
+    guard.last_boost_summary = crate::tr!(
+        "{game_name} · {} processus prioritaires · {} app(s) contenues · Timer {:.2}ms", "{game_name} · {} prioritized process(es) · {} app(s) held back · Timer {:.2}ms",
         guard.boosted_pids.len(),
         guard.throttled_pids.len().max(guard.eco_qos_pids.len()),
         query_timer_resolution_ms()
@@ -1408,7 +1464,7 @@ pub fn restore_after_game() -> BoostStatus {
 
     if had_active {
         guard.last_boost_summary =
-            "Système restauré à l'état normal après fermeture".to_string();
+            crate::tr!("Système restauré à l'état normal après fermeture", "System restored after the game closed");
     }
 
     build_status_snapshot(&guard)
@@ -1465,12 +1521,27 @@ fn detect_foreground_pid_and_info() -> Option<(u32, String, Option<String>, bool
     Some((fg_pid, name, exe, fullscreen))
 }
 
+/// Set by the FPS benchmark during its "boost off" half: nothing re-boosts.
+static BENCH_HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_bench_hold(on: bool) {
+    BENCH_HOLD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn bench_hold() -> bool {
+    BENCH_HOLD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// One pass of the real-time daemon. Does nothing on the desktop: a session
 /// starts when a fullscreen app (not a browser, not a system process) is in
 /// the foreground or the watcher reports a library game, and is fully
 /// restored once neither is true.
 #[cfg(target_os = "windows")]
 fn realtime_boost_tick(settings: &BoostSettings) {
+    if bench_hold() {
+        return;
+    }
     let fg_game = detect_foreground_pid_and_info().filter(|(_, name, _, fullscreen)| {
         *fullscreen && !is_sensitive_process(name) && !is_throttlable_background_app(name)
     });
@@ -1513,8 +1584,8 @@ fn realtime_boost_tick(settings: &BoostSettings) {
     guard.active = true;
 
     let label = guard.boosted_game.clone().unwrap_or(fg_name);
-    guard.last_boost_summary = format!(
-        "Temps réel · {label} · {} app(s) contenues · Timer {:.2}ms",
+    guard.last_boost_summary = crate::tr!(
+        "Temps réel · {label} · {} app(s) contenues · Timer {:.2}ms", "Real-time · {label} · {} app(s) held back · Timer {:.2}ms",
         guard.throttled_pids.len().max(guard.eco_qos_pids.len()),
         query_timer_resolution_ms()
     );

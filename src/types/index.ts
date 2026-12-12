@@ -15,9 +15,19 @@ export type GameSource =
   | "gog"
   | "xbox"
   | "roblox"
+  | "hoyo"
   | "prism"
   | "curseforge"
   | "modrinth"
+  | "oneclient"
+  | "norisk"
+  | "atlauncher"
+  | "gdlauncher"
+  | "mcclient"
+  | "thunderstore"
+  | "retroarch"
+  | "dolphin"
+  | "pcsx2"
   | "local";
 export type ProfileStatusMode = "auto" | "online" | "busy" | "away" | "offline";
 export type ProfileAccentRing =
@@ -138,6 +148,7 @@ export interface AppSettings {
   discord_rpc_enabled?: boolean;
   discord_client_id?: string;
   discord_webhook_url?: string;
+  streamable_email?: string;
   accent_palette: AccentPalette;
   show_friends: boolean;
   show_favorites_bar: boolean;
@@ -161,6 +172,7 @@ export interface AppSettings {
   enabled_plugins?: string[];
   gamepad_enabled?: boolean;
   gamepad_home_shortcut?: boolean;
+  collections?: GameCollection[];
 }
 
 export interface SteamProfile {
@@ -376,4 +388,11 @@ export interface PlatformInfo {
   ocr: boolean;
   screenshot: boolean;
   system_audio_capture: boolean;
+}
+
+/** A player-made library category (like a Steam collection). */
+export interface GameCollection {
+  id: string;
+  name: string;
+  game_ids: string[];
 }

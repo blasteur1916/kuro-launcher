@@ -21,6 +21,7 @@ import type {
   ReplayStatus,
   ShareLinkResult,
   SteamSocialData,
+  GameCollection,
 } from "../types";
 import { getActiveLanguage, LOCALE_BY_LANG, pickText } from "./i18n";
 
@@ -49,6 +50,57 @@ export interface LauncherDiagnostics {
   };
 }
 
+/** One half of the FPS test (PresentMon). */
+export interface FpsStats {
+  app: string;
+  frames: number;
+  avg_fps: number;
+  low_1pct_fps: number;
+}
+
+export interface BenchResult {
+  boost_off: FpsStats;
+  boost_on: FpsStats;
+  avg_gain_pct: number;
+  low_gain_pct: number;
+}
+
+/** A Steam account remembered on this PC. */
+export interface SteamAccount {
+  steam_id: string;
+  account_name: string;
+  persona_name: string;
+  avatar_path: string | null;
+  active: boolean;
+  remembered: boolean;
+}
+
+/** A game found on the PC outside the launchers. */
+export interface FoundGame {
+  name: string;
+  exe_path: string;
+  dir: string;
+  engine: string;
+}
+
+export interface AchievementOverviewGame {
+  id: string;
+  appid: string;
+  name: string;
+  cover_url: string;
+  total: number;
+  unlocked: number;
+  percent: number;
+  recent: {
+    api_name: string;
+    name: string;
+    description: string;
+    icon_url: string;
+    unlocked: boolean;
+    unlock_time: number | null;
+  }[];
+}
+
 export const api = {
   getPlatformInfo: () => invoke<PlatformInfo>("get_platform_info"),
   getSteamPath: () => invoke<string | null>("get_steam_path"),
@@ -68,6 +120,8 @@ export const api = {
   getSettings: () => invoke<AppSettings>("get_settings"),
   getPlugins: () => invoke<PluginInfo[]>("get_plugins"),
   getGamepadStatus: () => invoke<boolean>("get_gamepad_status"),
+  saveCollections: (collections: GameCollection[]) =>
+    invoke<AppSettings>("save_collections", { collections }),
   updateGamepadSettings: (enabled: boolean, homeShortcut: boolean) =>
     invoke<AppSettings>("update_gamepad_settings", { enabled, homeShortcut }),
   setPluginEnabled: (id: string, enabled: boolean) =>
@@ -79,6 +133,12 @@ export const api = {
   updateDiscordSettings: (enabled: boolean, clientId: string, webhookUrl: string) =>
     invoke<AppSettings>("update_discord_settings", { enabled, clientId, webhookUrl }),
   getDiscordRpcStatus: () => invoke<DiscordRpcStatus>("get_discord_rpc_status"),
+  getPcGames: (rescan = false) => invoke<FoundGame[]>("get_pc_games", { rescan }),
+  getSteamAccounts: () => invoke<SteamAccount[]>("get_steam_accounts"),
+  runFpsBenchmark: (secs: number) => invoke<BenchResult>("run_fps_benchmark", { secs }),
+  switchSteamAccount: (accountName: string) => invoke<void>("switch_steam_account", { accountName }),
+  setStreamableAccount: (email: string, password: string | null) =>
+    invoke<AppSettings>("set_streamable_account", { email, password }),
   sendCaptureToDiscordWebhook: (path: string) =>
     invoke<string>("send_capture_to_discord_webhook", { path }),
   getBoostStatus: () => invoke<BoostStatus>("get_boost_status"),
@@ -162,6 +222,9 @@ export const api = {
   downloadAndInstallUpdate: (url: string, filename: string) =>
     invoke<string>("download_and_install_update", { url, filename }),
   openReleasePage: (url: string) => invoke<void>("open_release_page", { url }),
+  setUiLanguage: (lang: string) => invoke<void>("set_ui_language", { lang }),
+  getAchievementOverview: (limit?: number) =>
+    invoke<AchievementOverviewGame[]>("get_achievement_overview", { limit }),
   getUninstalledSteamGames: () => invoke<Game[]>("get_uninstalled_steam_games"),
   installSteamGame: (appid: string) => invoke<void>("install_steam_game", { appid }),
 };

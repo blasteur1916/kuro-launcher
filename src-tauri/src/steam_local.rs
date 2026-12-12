@@ -434,6 +434,18 @@ pub fn parse_loginusers_content(content: &str) -> Option<LocalSteamAccount> {
 }
 
 pub fn detect_active_steam_account() -> Option<LocalSteamAccount> {
+    // The auto-login account (what the account switcher sets) wins.
+    if let Some(a) = crate::steam_accounts::list_accounts().into_iter().find(|a| a.active) {
+        if let Ok(id64) = a.steam_id.parse::<u64>() {
+            if id64 > STEAM_ID64_BASE {
+                return Some(LocalSteamAccount {
+                    steam_id: a.steam_id,
+                    account_id: id64 - STEAM_ID64_BASE,
+                    persona_name: a.persona_name,
+                });
+            }
+        }
+    }
     let steam_path = detect_steam_path()?;
     let loginusers_path = steam_path.join("config").join("loginusers.vdf");
     let content = fs::read_to_string(loginusers_path).ok()?;

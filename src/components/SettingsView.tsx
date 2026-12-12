@@ -3,7 +3,15 @@ import { AnimatePresence, motion } from "framer-motion";
 import { open } from "@tauri-apps/plugin-dialog";
 import { LauncherDiagnosticsPanel } from "./LauncherDiagnosticsPanel";
 import {
+  Activity,
   Check,
+  Gauge,
+  HardDrive,
+  Palette,
+  Puzzle,
+  Settings2,
+  Trophy,
+  Video,
   FolderOpen,
   Keyboard,
   Plus,
@@ -22,7 +30,6 @@ import type {
   DiscordRpcStatus,
   Game,
   GameSource,
-  GlassIntensity,
   HeroVignette,
   LauncherPreferences,
   LibrarySortMode,
@@ -42,6 +49,10 @@ import { PluginsPanel } from "./PluginsPanel";
 import { GamepadSettingsCard } from "./GamepadSettingsCard";
 import { UpdaterSettingsCard } from "./UpdaterSettingsCard";
 import { BoostPanel } from "./BoostPanel";
+import { AchievementsPanel } from "./AchievementsPanel";
+import { StreamableCard } from "./StreamableCard";
+import { PcGamesCard } from "./PcGamesCard";
+import { FpsTestCard } from "./FpsTestCard";
 import {
   ActivityKpiGrid,
   ActivityPerformanceGauge,
@@ -54,6 +65,7 @@ import {
 
 export type SettingsTab =
   | "activity"
+  | "achievements"
   | "captures"
   | "boost"
   | "local"
@@ -61,8 +73,20 @@ export type SettingsTab =
   | "appearance"
   | "system";
 
+const TAB_ICONS: Record<SettingsTab, typeof Activity> = {
+  activity: Activity,
+  achievements: Trophy,
+  captures: Video,
+  boost: Gauge,
+  local: HardDrive,
+  plugins: Puzzle,
+  appearance: Palette,
+  system: Settings2,
+};
+
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: "activity", label: "Activité" },
+  { id: "achievements", label: "Succès" },
   { id: "captures", label: "Captures" },
   { id: "boost", label: "Performance" },
   { id: "local", label: "Jeux locaux" },
@@ -96,7 +120,6 @@ const PALETTES: { id: AccentPalette; label: string; sw: string[] }[] = [
   { id: "amber", label: "Amber", sw: ["#664410", "#9c6818", "#d69429", "#f6c96c"] },
 ];
 
-const CALM: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 export function CorbelSwitch({
   on,
@@ -237,6 +260,7 @@ interface SettingsViewProps {
     webhookUrl: string
   ) => Promise<void>;
   onResetCustomHeroes: () => Promise<void>;
+  onUpdateStreamable: (email: string, password: string | null) => Promise<void>;
   onRefreshBoostStatus?: () => void;
   onAddCustomGame: (
     name: string,
@@ -257,19 +281,18 @@ export function SettingsView({
   steamPath,
   epicPath,
   profile,
-  hasFriendsDock,
   onUpdatePreferences,
   onUpdateCaptureSettings,
   onUpdateBoostSettings,
   onApplyBoostPreset,
   onUpdateDiscordSettings,
   onUpdateGamepadSettings,
+  onUpdateStreamable,
   onResetCustomHeroes,
   onRefreshBoostStatus,
   onAddCustomGame,
   onRemoveCustomGame,
   onRescanSteam,
-  onClose,
 }: SettingsViewProps) {
   useEffect(() => {
     dlog("mount", "SettingsView mounted");
@@ -281,6 +304,8 @@ export function SettingsView({
     switch (id) {
       case "activity":
         return pick("Activité", "Activity", "Actividad", "Aktivität");
+      case "achievements":
+        return pick("Succès", "Achievements", "Logros", "Erfolge", "Osiągnięcia");
       case "captures":
         return pick("Captures", "Captures", "Capturas", "Aufnahmen");
       case "boost":
@@ -327,7 +352,9 @@ export function SettingsView({
       void api.getBoostStatus().then(setBoostStatus).catch(() => {});
     };
     sync();
-    const id = setInterval(sync, 2000);
+    const id = setInterval(() => {
+      if (!document.hidden) sync();
+    }, 2000);
     return () => clearInterval(id);
   }, [tab]);
 
@@ -446,7 +473,6 @@ export function SettingsView({
     if (t.id === "boost") return !!platform?.hyperboost;
     return true;
   });
-  const activeTabIndex = Math.max(0, tabs.findIndex((t) => t.id === tab));
   const customHeroCount = Object.keys(settings.custom_heroes ?? {}).length;
   const steamGamesCount = games.filter((g) => g.source === "steam").length;
   const epicGamesCount = games.filter((g) => g.source === "epic").length;
@@ -471,68 +497,44 @@ export function SettingsView({
       initial="hidden"
       animate="shown"
       exit="leave"
-      className={`fixed inset-0 z-20 flex flex-col bg-zinc-950/96 pl-28 pt-[74px] pb-8 overflow-hidden ${
-        hasFriendsDock ? "pr-28" : "pr-10"
-      }`}
+      className="fixed inset-0 z-20 flex flex-col bg-zinc-950 pt-[84px] overflow-hidden"
     >
-      <div className="max-w-5xl mx-auto w-full flex flex-col flex-1 min-h-0">
-      {/* Header with segmented pill */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/10">
-        <div className="flex flex-wrap items-center gap-6">
-          <h2 className="text-lg font-semibold text-white tracking-tight">
-            {pick("Paramètres", "Settings", "Ajustes", "Einstellungen")}
-          </h2>
-
-          <div
-            role="tablist"
-            aria-label={pick("Sections des paramètres", "Settings sections", "Secciones de ajustes", "Einstellungsbereiche", "Sekcje ustawień")}
-            className="relative inline-grid auto-cols-fr grid-flow-col rounded-full bg-white/[0.06] p-[3px]"
-          >
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-[3px] left-[3px]"
-              style={{ width: `calc((100% - 6px) / ${tabs.length})` }}
-            >
-              <motion.span
-                className="block h-full rounded-full bg-white shadow-sm"
-                initial={false}
-                animate={{ x: `${activeTabIndex * 100}%` }}
-                transition={{ duration: 0.45, ease: CALM }}
-              />
-            </span>
-            {tabs.map((t) => {
-              const active = t.id === tab;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setTab(t.id)}
-                  className={`relative z-[1] h-8 px-4 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
-                    active
-                      ? "text-zinc-950"
-                      : "text-white/60 hover:text-white"
-                  }`}
-                >
-                  {tabLabel(t.id)}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <button
-          onClick={onClose}
-          title={pick("Fermer (Échap)", "Close (Esc)", "Cerrar (Esc)", "Schließen (Esc)", "Zamknij (Esc)")}
-          className="w-8 h-8 rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10 transition"
+      <div className="relative flex flex-col flex-1 min-h-0 w-full max-w-6xl mx-auto px-8">
+      {/* Title + sections as chips, like the home screen's shelves */}
+      <div className="pt-[4vh] pb-2">
+        <h2 className="text-[2.6rem] font-extrabold leading-none tracking-tight text-white">
+          {pick("Paramètres", "Settings", "Ajustes", "Einstellungen", "Ustawienia")}
+        </h2>
+        <nav
+          role="tablist"
+          aria-label={pick("Sections des paramètres", "Settings sections", "Secciones de ajustes", "Einstellungsbereiche", "Sekcje ustawień")}
+          className="mt-6 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
         >
-          <X className="w-4 h-4" />
-        </button>
+          {tabs.map((t) => {
+            const active = t.id === tab;
+            const Icon = TAB_ICONS[t.id];
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(t.id)}
+                className={`h-9 px-4 rounded-full inline-flex items-center gap-2 text-sm font-semibold whitespace-nowrap shrink-0 transition ${
+                  active ? "bg-white text-zinc-950" : "bg-zinc-900 text-white/65 hover:text-white hover:bg-zinc-800"
+                }`}
+              >
+                <Icon className="w-4 h-4" strokeWidth={1.85} />
+                {tabLabel(t.id)}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Tab body */}
       <div className="flex-1 overflow-y-auto no-scrollbar pt-6 pr-1">
+        <div className="w-full">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={tab}
@@ -542,6 +544,8 @@ export function SettingsView({
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             className="w-full"
           >
+            {tab === "achievements" && <AchievementsPanel />}
+
             {tab === "activity" && (
               <div className="flex flex-col gap-5 pb-6">
                 {/* 4 Editorial Mini-Chart KPI Cards (Frosted Glass + Interactive) */}
@@ -570,7 +574,7 @@ export function SettingsView({
                 />
 
                 {/* 52-week Real Minutes Heatmap */}
-                <div className="rounded-2xl bg-white/[0.05] backdrop-blur-xl border border-white/[0.08] p-5">
+                <div className="rounded-2xl bg-white/[0.05] p-5">
                   <ActivityHeatmap
                     games={games}
                     dailyMinutes={analytics.daily_totals}
@@ -691,6 +695,8 @@ export function SettingsView({
                     />
                   </div>
                 </div>
+
+                <StreamableCard email={settings.streamable_email ?? ""} onSave={onUpdateStreamable} />
 
                 {/* On-Screen In-Game Overlay */}
                 <div className="rounded-2xl bg-white/[0.05] p-5 flex flex-col gap-5">
@@ -822,7 +828,7 @@ export function SettingsView({
                         )}
                       </div>
                     </div>
-                    <div className="inline-flex rounded-full bg-white/[0.06] p-1 gap-1">
+                    <div className="inline-flex items-center rounded-full bg-white/[0.06] p-1 gap-1">
                       {[15, 30, 60, 120].map((sec) => {
                         const on = settings.capture.replay_duration === sec;
                         return (
@@ -842,6 +848,27 @@ export function SettingsView({
                           </button>
                         );
                       })}
+                      <label className="inline-flex items-center gap-1 pl-2 pr-1 text-xs text-white/55">
+                        <input
+                          type="number"
+                          min={10}
+                          max={600}
+                          defaultValue={settings.capture.replay_duration}
+                          key={settings.capture.replay_duration}
+                          onBlur={(e) => {
+                            const v = Math.round(Number(e.currentTarget.value));
+                            if (Number.isFinite(v) && v !== settings.capture.replay_duration) {
+                              void applyCapturePatch({ replay_duration: Math.min(600, Math.max(10, v)) });
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") e.currentTarget.blur();
+                          }}
+                          title={pick("Durée libre (10 à 600 s)", "Custom length (10–600 s)", "Duración libre (10–600 s)", "Eigene Dauer (10–600 s)", "Własna długość (10–600 s)")}
+                          className="w-14 h-7 px-2 rounded-full bg-white/[0.08] text-xs text-white text-center focus:outline-none focus:bg-white/[0.14] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        s
+                      </label>
                     </div>
                   </div>
 
@@ -1085,38 +1112,6 @@ export function SettingsView({
                     />
                   </div>
 
-                  <div className="border-t border-white/10 pt-4 flex items-center justify-between gap-4">
-                    <div>
-                      <div className="text-sm font-semibold text-white">
-                        {pick(
-                          "Démarrer le Replay au lancement",
-                          "Start Replay on launch",
-                          "Iniciar repetición al abrir",
-                          "Replay beim Start aktivieren"
-                        )}
-                      </div>
-                      <div className="text-xs text-white/50 mt-0.5">
-                        {pick(
-                          "Active automatiquement le tampon vidéo dès l'ouverture",
-                          "Automatically enables the video buffer on startup",
-                          "Activa automáticamente el búfer de vídeo al iniciar",
-                          "Aktiviert den Videopuffer automatisch beim Start"
-                        )}
-                      </div>
-                    </div>
-                    <CorbelSwitch
-                      on={settings.capture.auto_start_replay}
-                      label={pick(
-                        "Démarrer le Replay au lancement",
-                        "Start Replay on launch",
-                        "Iniciar repetición al abrir",
-                        "Replay beim Start aktivieren"
-                      )}
-                      onChange={(v) =>
-                        void applyCapturePatch({ auto_start_replay: v })
-                      }
-                    />
-                  </div>
 
                   <div className="border-t border-white/10 pt-4 flex flex-wrap items-center justify-between gap-4">
                     <div>
@@ -1372,40 +1367,8 @@ export function SettingsView({
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <div className="text-sm font-semibold text-white">
-                        {pick(
-                          "Démarrer le Replay automatiquement en jeu",
-                          "Auto-start Replay in game",
-                          "Iniciar repetición automáticamente en juego",
-                          "Replay im Spiel automatisch starten"
-                        )}
-                      </div>
-                      <div className="text-xs text-white/50 mt-0.5">
-                        {pick(
-                          "Active le buffer GPU (DDA + NVENC) dès qu'un jeu démarre et l'arrête à la fermeture",
-                          "Starts GPU buffer (DDA + NVENC) on game launch and stops on exit",
-                          "Activa el búfer GPU (DDA + NVENC) al iniciar un juego y lo detiene al salir",
-                          "Startet GPU-Puffer (DDA + NVENC) bei Spielstart und stoppt beim Beenden"
-                        )}
-                      </div>
-                    </div>
-                    <CorbelSwitch
-                      on={settings.capture.auto_record_on_game}
-                      label={pick(
-                        "Démarrer le Replay automatiquement en jeu",
-                        "Auto-start Replay in game",
-                        "Iniciar repetición automáticamente en juego",
-                        "Replay im Spiel automatisch starten"
-                      )}
-                      onChange={(v) =>
-                        void applyCapturePatch({ auto_record_on_game: v })
-                      }
-                    />
-                  </div>
 
-                  <div className="border-t border-white/10 pt-4 flex items-center justify-between gap-4">
+                  <div className="flex items-center justify-between gap-4">
                     <div>
                       <div className="text-sm font-semibold text-white">
                         {pick(
@@ -1677,6 +1640,7 @@ export function SettingsView({
             )}
 
             {tab === "boost" && (
+              <>
               <BoostPanel
                 boostCfg={boostCfg}
                 boostStatus={boostStatus}
@@ -1686,10 +1650,13 @@ export function SettingsView({
                 applyBoostPatch={applyBoostPatch}
                 onRefreshBoostStatus={onRefreshBoostStatus}
               />
+              <FpsTestCard />
+              </>
             )}
 
             {tab === "local" && (
               <div className="flex flex-col gap-6">
+                <PcGamesCard onAdd={(name, exe) => onAddCustomGame(name, exe)} />
                 <form
                   onSubmit={submitCustomGame}
                   className="rounded-2xl bg-white/[0.05] p-5 flex flex-col gap-4"
@@ -1899,53 +1866,6 @@ export function SettingsView({
                     </div>
                   </div>
 
-                  <div className="border-t border-white/10 pt-4 flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <div className="text-sm font-semibold text-white">
-                        {pick(
-                          "Intensité du verre (liste de jeux)",
-                          "Glass intensity (game list)",
-                          "Intensidad del cristal (lista de juegos)",
-                          "Glas-Intensität (Spieleliste)"
-                        )}
-                      </div>
-                      <div className="text-xs text-white/50 mt-0.5">
-                        {pick(
-                          "Transparence et contraste des cartes à droite de l'accueil",
-                          "Transparency and contrast of home right-side cards",
-                          "Transparencia y contraste de las tarjetas a la derecha del inicio",
-                          "Transparenz und Kontrast der Karten rechts auf der Startseite"
-                        )}
-                      </div>
-                    </div>
-                    <div className="inline-flex rounded-full bg-white/[0.06] p-1 gap-1">
-                      {(
-                        [
-                          ["subtle", pick("Subtil", "Subtle", "Sutil", "Dezent")],
-                          ["normal", pick("Normal", "Normal", "Normal", "Normal")],
-                          ["strong", pick("Prononcé", "Strong", "Intenso", "Kräftig")],
-                        ] as [GlassIntensity, string][]
-                      ).map(([id, label]) => {
-                        const on = (settings.glass_intensity ?? "normal") === id;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() =>
-                              void onUpdatePreferences({ glass_intensity: id })
-                            }
-                            className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
-                              on
-                                ? "bg-white text-zinc-950"
-                                : "text-white/65 hover:text-white"
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
 
                   <div className="border-t border-white/10 pt-4 flex flex-wrap items-center justify-between gap-4">
                     <div>
@@ -1995,47 +1915,6 @@ export function SettingsView({
                     </div>
                   </div>
 
-                  <div className="border-t border-white/10 pt-4 flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <div className="text-sm font-semibold text-white">
-                        {pick(
-                          "Nombre de jeux dans le dock rapide",
-                          "Games count in quick dock",
-                          "Número de juegos en el dock rápido",
-                          "Anzahl Spiele im Schnell-Dock"
-                        )}
-                      </div>
-                      <div className="text-xs text-white/50 mt-0.5">
-                        {pick(
-                          "Inclut automatiquement tous vos favoris (jusqu'à 16) puis les jeux récents",
-                          "Automatically includes all favorites (up to 16) then recent games",
-                          "Incluye automáticamente todos tus favoritos (hasta 16) y luego recientes",
-                          "Enthält automatisch alle Favoriten (bis 16) und dann letzte Spiele"
-                        )}
-                      </div>
-                    </div>
-                    <div className="inline-flex rounded-full bg-white/[0.06] p-1 gap-1">
-                      {[6, 8, 10, 12, 16].map((count) => {
-                        const on = (settings.right_list_count ?? 6) === count;
-                        return (
-                          <button
-                            key={count}
-                            type="button"
-                            onClick={() =>
-                              void onUpdatePreferences({ right_list_count: count })
-                            }
-                            className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
-                              on
-                                ? "bg-white text-zinc-950"
-                                : "text-white/65 hover:text-white"
-                            }`}
-                          >
-                            {count}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
                 </div>
 
                 {/* Interface Elements */}
@@ -2053,28 +1932,28 @@ export function SettingsView({
                     <div>
                       <div className="text-sm font-semibold text-white">
                         {pick(
-                          "Dock de jeux rapide (en haut)",
-                          "Quick game dock (top)",
-                          "Dock rápido de juegos (arriba)",
-                          "Schnell-Spiele-Dock (oben)"
+                          "Rangée « Joués récemment » (accueil)",
+                          "\"Recently played\" row (home)",
+                          "Fila «Jugados recientemente» (inicio)",
+                          "Reihe „Zuletzt gespielt“ (Start)"
                         )}
                       </div>
                       <div className="text-xs text-white/50 mt-0.5">
                         {pick(
-                          "Accès rapide à vos jeux favoris et récents en haut à droite",
-                          "Quick access to favorite and recent games at top right",
-                          "Acceso rápido a juegos favoritos y recientes arriba a la derecha",
-                          "Schnellzugriff auf Favoriten und letzte Spiele oben rechts"
+                          "Jaquettes de vos derniers jeux en bas de l'accueil",
+                          "Covers of your latest games at the bottom of the home page",
+                          "Portadas de tus últimos juegos abajo en el inicio",
+                          "Cover deiner letzten Spiele unten auf der Startseite"
                         )}
                       </div>
                     </div>
                     <CorbelSwitch
                       on={settings.show_favorites_bar ?? true}
                       label={pick(
-                        "Afficher le dock de jeux rapide",
-                        "Show quick game dock",
-                        "Mostrar dock rápido de juegos",
-                        "Schnell-Spiele-Dock anzeigen"
+                        "Afficher les jeux récents",
+                        "Show recent games",
+                        "Mostrar juegos recientes",
+                        "Letzte Spiele anzeigen"
                       )}
                       onChange={(next) =>
                         void onUpdatePreferences({ show_favorites_bar: next })
@@ -2718,6 +2597,7 @@ export function SettingsView({
             )}
           </motion.div>
         </AnimatePresence>
+        </div>
       </div>
       </div>
     </motion.section>

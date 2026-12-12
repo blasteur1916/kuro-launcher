@@ -1,107 +1,190 @@
 <div align="center">
-  <img src="website/public/kuro-logo.png" alt="Kuro Logo" width="84" />
+  <img src="website/public/kuro-logo.png" alt="Kuro logo" width="96" />
   <h1>Kuro</h1>
-  <p><strong>Minimalist, ultra-fast Windows PC game launcher, real-time optimizer, and GPU replay studio.</strong></p>
+  <p><strong>Every game you own in one clean launcher, with instant replay, auto-clips and a real-time performance boost.</strong></p>
 
   <p>
+    <a href="https://github.com/blasteur1916/kuro-launcher/releases"><strong>Download</strong></a> ·
     <a href="https://blasteur1916.github.io/kuro-launcher/"><strong>Website</strong></a> ·
-    <a href="https://discord.gg/mnvFkqQ7j"><strong>Join the Discord</strong></a> ·
-    <a href="https://github.com/blasteur1916/kuro-launcher/releases"><strong>Releases</strong></a>
+    <a href="https://discord.gg/mnvFkqQ7j"><strong>Discord</strong></a>
   </p>
 
-  <img src="website/public/screenshots/kuro-hero.png" alt="Kuro Launcher Preview" width="100%" />
+  <img src="website/public/screenshots/kuro-hero.png" alt="Kuro home screen: the selected game in full art with a Play button and a row of recently played games" width="100%" />
 </div>
 
 ---
 
-## Features
+## What is Kuro?
 
-- **Unified Multi-Platform Library** — Automatically detects installed games across **Steam**, **Epic Games**, **Riot Games**, **Battle.net**, **Ubisoft Connect**, **EA App**, **GOG Galaxy**, **Xbox / Microsoft Store**, and custom local `.exe` games.
-  - **Epic Games on Linux** — games installed through **Heroic Games Launcher** (native or Flatpak) or the **Legendary** CLI, with store artwork, Heroic playtime, and Wine/Proton process tracking.
-- **Optional Plugins** (Settings → Plugins, all off by default) — **Minecraft** instances as library entries:
-  - **Prism Launcher** (Windows & Linux, incl. Flatpak) — PLAY launches the instance directly.
-  - **CurseForge** and **Modrinth App** (Windows) — PLAY opens the app; playtime is tracked from the instance's Java process.
-- **Kuro HyperBoost Engine** — Real-time Windows performance optimizer (100% anti-cheat safe):
-  - Dynamic **ProBalance** CPU governor & **Windows 11 EcoQoS** background containment
-  - Hybrid **P-Cores / CCD0 CPU Sets** affinity
-  - **0.50 ms** high-resolution timer & High Performance power plan
-  - **DirectFlip** + discrete GPU enforcement & **Smart RAM Guard**
-  - Presets: **Balanced**, **Competitive**, **Extreme**, plus per-game profiles & GPU shader cache cleaner
-- **GPU Replay & Auto-Clip Studio** — Hardware-accelerated **DDA + NVENC / QSV / AMF** (`H.264`, `HEVC`, `AV1`) continuous replay buffer with:
-  - In-game click-through overlay notifications
-  - **Auto-Clip** triggers for Steam Achievements, **CS2** & **Dota 2** GSI, **League of Legends** Live Client API, and native **Windows OCR (WinRT)**
-  - Dual-track game audio + denoised microphone, custom video player with timeline bookmarks & trimming, and 1-click **Discord Webhook** sharing
-- **Activity Analytics & Monthly Wrapped** — 52-week playtime heatmap, weekly activity gauge, per-game breakdown, hourly habit matrix, storage donut, and monthly recap card.
-- **Native Discord Rich Presence** — Built-in local Discord IPC showing your active game and session timer, with **Join the Discord** and **Website** buttons. On Linux it also finds Flatpak / Snap Discord and Vesktop.
-- **Controller Support** — Navigate the whole launcher with an Xbox, PlayStation, Switch Pro or generic pad (D-pad / stick to move, A select, B back, Y favorite, X play, LB/RB tabs, Menu settings). Guide, or View + Menu, brings Kuro to the front. Toggle in **Settings → System**.
-- **Multi-Language UI** — Instant switching between **Français**, **English**, **Español**, **Deutsch**, and **Polski** in **Settings → System**. Steam store text and achievements follow the selected language.
+Kuro is a free desktop launcher for PC gamers. It finds the games you already have in Steam, Epic, Riot,
+Battle.net and a dozen other stores, puts them in one library, and launches them in one click. While you
+play, it keeps the last seconds of gameplay ready to clip, saves your best moments on its own, and gives the
+game the CPU time your background apps were taking.
+
+It is built with Tauri and Rust: a small native app, not an Electron wrapper.
 
 ---
 
 ## Screenshots
 
-| Library | HyperBoost Engine | Replay & Captures |
-| :---: | :---: | :---: |
-| ![Library](website/public/screenshots/kuro-library.png) | ![HyperBoost](website/public/screenshots/kuro-boost.png) | ![Replay](website/public/screenshots/kuro-replay.png) |
+| Library | Clips |
+| :---: | :---: |
+| ![Library](website/public/screenshots/kuro-library.png) | ![Clips](website/public/screenshots/kuro-replay.png) |
+| **Fullscreen mode** | **Boost** |
+| ![Fullscreen mode](website/public/screenshots/kuro-bigscreen.png) | ![Boost](website/public/screenshots/kuro-boost.png) |
+| **Friends and accounts** | **Activity and monthly recap** |
+| ![Friends](website/public/screenshots/kuro-social.png) | ![Monthly recap](website/public/screenshots/kuro-wrapped.png) |
 
 ---
 
-## Tech Stack
+## Features
 
-- **Desktop Shell & Backend**: [Tauri v2](https://v2.tauri.app/) + **Rust** (`windows` Win32 APIs, `sysinfo`, `reqwest`, local Discord IPC, WinRT OCR)
-- **Frontend**: **React 18**, **TypeScript**, **Tailwind CSS**, **Framer Motion**, **Lucide Icons**
-- **Website** (`website/`): **Vite + React + Tailwind CSS**, hosted on [GitHub Pages](https://blasteur1916.github.io/kuro-launcher/)
+### One library for every store
+- **Detected automatically:** Steam, Epic Games, Riot Games, Battle.net, Ubisoft Connect, EA App, GOG Galaxy,
+  Rockstar Games Launcher, Xbox / Microsoft Store, Roblox, RecompLauncher and HoYoverse (Genshin Impact,
+  Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd).
+- **Games outside the stores:** at startup Kuro scans your drives for games installed on their own (itch.io,
+  DRM-free, indies). It recognises them by their engine (Unity, Unreal, Godot, GameMaker, Ren'Py, RPG Maker),
+  so apps never end up in your library. Add any `.exe` by hand too; Kuro fills in its art from the Steam store.
+- **Collections** like Steam's, favourites, search, sorting by playtime or size, and a list view.
+- **Steam account switcher:** switch between the Steam accounts saved on the PC in one click. Steam restarts
+  on the other account; Kuro never sees or stores a password.
+- **New installs show up by themselves**, without restarting Kuro.
+
+### Optional plugins (Settings → Plugins, all off by default)
+| Category | Plugins |
+| --- | --- |
+| Minecraft | Prism Launcher, CurseForge, Modrinth App, OneClient, NoRisk Client, ATLauncher, GDLauncher, Lunar / Dawn / Feather / Badlion |
+| Mods | Thunderstore Mod Manager and r2modman: each mod profile becomes a library entry that starts the game modded |
+| Emulators | RetroArch (from its playlists), Dolphin (GameCube / Wii), PCSX2 (PlayStation 2) |
+
+### Instant replay and auto-clips
+- **Always recording, nearly free:** the replay buffer is captured and encoded on the GPU (NVENC, AMF or
+  Quick Sync, in H.264, HEVC or AV1). Press **F9** to save the last 10 s to 10 min (your choice).
+- **Auto-clips** for your own highlights:
+  - **CS2 and Dota 2** through the games' official data feeds;
+  - **League of Legends** through Riot's live game data;
+  - **Valorant and Overwatch** by reading the kill feed (only your kills, never your deaths);
+  - **Steam achievements.**
+  Kills close together become one clip (Double, Triple, Quadra, ACE), and each clip ends just after the action.
+- **End-of-match recap** with the number of clips saved.
+- **Editor:** trim, bookmarks (**F10**), a waveform, screenshots (**F8**).
+- **Sharing:** a temporary link (no account) or your **Streamable** account for permanent links,
+  copy to the clipboard, or send to a Discord webhook.
+- **In-game notification** when a clip is saved, without stealing focus from the game.
+
+### Boost
+- **What it does:** while a game runs, it gets high CPU priority and the right CPU cores, background apps
+  move to Windows' efficiency mode (EcoQoS), the system timer goes to 0.5 ms and the power plan to high
+  performance. Everything is restored when the game closes. Nothing is injected into games, so it is safe
+  with anti-cheats.
+- **What to expect:** on a clean PC, a few percent of average FPS at most; the clearer gain is fewer
+  stutters (1% lows). It helps most on laptops and on PCs with many apps open.
+- **Measure it yourself:** Settings → Performance → **Test my FPS** runs 30 s without boost and 30 s with it,
+  measured by Intel PresentMon, and shows average FPS and 1% lows side by side.
+- Presets (Balanced, Competitive, Extreme), per-game profiles and a GPU shader cache cleaner.
+- Kuro itself drops to efficiency mode while you play.
+
+### Stats and achievements
+- Playtime across every store, a 52-week activity calendar, hourly habits, per-game charts and a **monthly
+  recap**.
+- **Achievement tracker** that reads what Steam stores on your PC: no public profile and no API key needed.
+
+### Everything else
+- **Fullscreen mode** for the couch, usable with a controller. The whole launcher works with Xbox,
+  PlayStation, Switch Pro or generic pads.
+- **Discord Rich Presence** with the game you are playing.
+- **Five languages:** English, Français, Español, Deutsch, Polski.
+- **Silent automatic updates.**
 
 ---
 
-## Build from Source
+## Platform support
 
-### Prerequisites
-- **Node.js** 18+
-- **Rust** toolchain (`rustup`)
-- **Windows 10 / 11** (WebView2 + MSVC Build Tools), **macOS**, or **Linux** (`webkit2gtk-4.1`, `gtk3`, `librsvg`, `libayatana-appindicator`)
+| | Windows 10 / 11 | Linux | macOS |
+| --- | :---: | :---: | :---: |
+| Library and launching | All stores above | Steam, Epic and GOG (Heroic / Legendary), Roblox (Sober), local games | Steam, Epic, Roblox, local games |
+| Optional plugins | ✓ | Minecraft, emulators | Minecraft, emulators |
+| Replay and clips | ✓ | ✓ on X11 / XWayland (`ffmpeg`) | Screenshots only |
+| Auto-clips by screen reading | ✓ (Windows OCR) | with `tesseract` | with `tesseract` |
+| Boost | ✓ | Performance power profile | — |
+| Stats, achievements, Discord | ✓ | ✓ | ✓ |
 
-### Linux runtime tools (all optional, features degrade gracefully)
-- `ffmpeg` (X11 session / XWayland) — replay buffer & clips, `pactl` (PulseAudio/PipeWire) — system & mic audio
-- `grim` (Wayland) / `spectacle` / `gnome-screenshot` — screenshots; `wl-copy` or `xclip` — clipboard
-- `tesseract` — Auto-Clip OCR; `xdotool` or `xprop` — foreground game detection
-- `powerprofilesctl` — HyperBoost performance profile; Heroic Games Launcher — Epic & GOG libraries; `umu-run`/`wine` — custom `.exe` games
+---
 
-### Desktop App
+## Install
+
+Download the latest version for your system from the [Releases page](https://github.com/blasteur1916/kuro-launcher/releases).
+Kuro then updates itself. Clips need **FFmpeg** on your `PATH`.
+
+---
+
+## Privacy
+
+- Kuro runs on your PC. It has no account and no analytics.
+- It never stores your Steam password. The account switcher uses Steam's own "Remember me".
+- A Streamable password, if you add one, is encrypted with Windows' DPAPI and readable only by your Windows session.
+- The FPS test downloads Intel PresentMon once from GitHub and checks its SHA-256 before using it.
+
+---
+
+## Build from source
+
+### Requirements
+- **Node.js** 18+ and the **Rust** toolchain (`rustup`)
+- **Windows:** WebView2 and the MSVC build tools.
+- **Linux:** `webkit2gtk-4.1`, `gtk3`, `librsvg` and `libayatana-appindicator`.
+- **macOS:** Xcode command-line tools.
+
+### Optional Linux tools (features turn off cleanly without them)
+- **Recording:** `ffmpeg` for replay and clips (X11 / XWayland), `pactl` for audio.
+- **Screenshots and clipboard:** `grim`, `spectacle` or `gnome-screenshot` for screenshots; `wl-copy` or `xclip` for the clipboard.
+- **Auto-clips:** `tesseract` (OCR), and `xdotool` or `xprop` to find the game in front.
+- **Boost:** `powerprofilesctl`.
+- **Games:** Heroic Games Launcher for Epic and GOG, and `umu-run` or `wine` for Windows `.exe` games.
+
+### Desktop app
 ```bash
 npm install
-npm run tauri dev      # Development
-npm run tauri build    # Production build (src-tauri/target/release/Kuro.exe)
+npm run tauri dev      # development
+npm run tauri build    # release build
 ```
 
-### Releases & auto-update
-Pushing a `v*` tag runs `.github/workflows/release.yml`: it builds Windows, macOS and Linux, signs the
-updater artifacts and publishes `latest.json`. Installed copies of Kuro poll it and, when
-**Settings → Automatic updates** is on, install the new version silently (no installer window) and restart.
+### Releases and auto-update
+Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds Windows, macOS and Linux, signs the updater
+artifacts and publishes `latest.json`, which installed copies check to update themselves.
 
-The build needs two repository secrets: `TAURI_SIGNING_PRIVATE_KEY` (content of the private key created with
-`npx tauri signer generate`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Its public key is `plugins.updater.pubkey`
-in `src-tauri/tauri.conf.json`; losing the private key means installed copies can no longer auto-update.
+It needs two repository secrets, both created with `npx tauri signer generate`:
+- `TAURI_SIGNING_PRIVATE_KEY`
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+
+The matching public key is `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`. Losing the private key
+means installed copies can no longer update.
 
 ### Website
 ```bash
 cd website
 npm install
-npm run dev            # Local preview
-npm run build          # Production bundle
+npm run dev
 ```
+
+---
+
+## Tech stack
+
+- **App:** [Tauri v2](https://v2.tauri.app/) and **Rust** (Win32 and WinRT APIs, `sysinfo`, `reqwest`, local Discord IPC).
+- **Interface:** **React 18**, **TypeScript**, **Tailwind CSS**, **Framer Motion**, **Lucide** icons.
+- **Website:** Vite, React and Tailwind CSS on [GitHub Pages](https://blasteur1916.github.io/kuro-launcher/).
 
 ---
 
 ## Community
 
-- **Discord**: https://discord.gg/mnvFkqQ7j
-- **Website**: https://blasteur1916.github.io/kuro-launcher/
-
----
+- **Discord:** https://discord.gg/mnvFkqQ7j
+- **Website:** https://blasteur1916.github.io/kuro-launcher/
 
 ## License
 
-Kuro is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you can use, study,
-modify and share it for any **noncommercial** purpose. Any commercial use (selling it, bundling it in a paid
-product, using it inside a business) requires a separate agreement with the author.
+Kuro is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, study,
+change and share it for any **noncommercial** purpose. Commercial use (selling it, bundling it in a paid
+product, using it inside a business) needs a separate agreement with the author.

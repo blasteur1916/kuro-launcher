@@ -38,41 +38,36 @@ export function ScreenOverlay() {
     return null;
   }
 
-  const renderIcon = () => {
-    if (toast.kind === "autoclip") {
-      return <Sparkles className="w-4 h-4 text-zinc-950" strokeWidth={2} />;
-    }
-    if (toast.kind === "screenshot") {
-      return <Camera className="w-4 h-4 text-zinc-950" strokeWidth={2} />;
-    }
-    if (toast.kind === "bookmark") {
-      return <Bookmark className="w-4 h-4 text-zinc-950" strokeWidth={2} />;
-    }
-    if (toast.kind === "share") {
-      return <Link2 className="w-4 h-4 text-zinc-950" strokeWidth={2} />;
-    }
-    return <ClipIcon className="w-4 h-4 text-zinc-950" />;
+  const icon = () => {
+    const cls = "w-4 h-4";
+    if (toast.kind === "autoclip") return <Sparkles className={cls} strokeWidth={2} />;
+    if (toast.kind === "screenshot") return <Camera className={cls} strokeWidth={2} />;
+    if (toast.kind === "bookmark") return <Bookmark className={cls} strokeWidth={2} />;
+    if (toast.kind === "share") return <Link2 className={cls} strokeWidth={2} />;
+    return <ClipIcon className={cls} />;
   };
 
+  // The window is small and transparent: no shadow or border (they get cut
+  // off at its edges), the card itself fills it.
   return (
-    <div className="w-screen h-screen bg-transparent flex items-center justify-center p-2 pointer-events-none select-none">
-      <div className="relative w-full overflow-hidden rounded-2xl bg-[#09090b]/92 backdrop-blur-2xl border border-white/15 px-3.5 py-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.65)] flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-sm">
-          {renderIcon()}
+    <div className="w-screen h-screen bg-transparent p-1.5 pointer-events-none select-none">
+      <div
+        key={toast.id}
+        className="kuro-overlay-in relative h-full w-full overflow-hidden rounded-[20px] bg-zinc-900 pl-3 pr-4 flex items-center gap-3"
+      >
+        <div className="w-9 h-9 rounded-full bg-white text-zinc-950 flex items-center justify-center shrink-0">
+          {icon()}
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="text-xs font-semibold text-white truncate">
-            {toast.title}
-          </div>
-          <div className="text-[11px] text-white/60 truncate mt-0.5">
-            {toast.subtitle}
-          </div>
+          <div className="text-[13px] font-semibold text-white truncate">{toast.title}</div>
+          {toast.subtitle && <div className="text-[11px] text-white/45 truncate mt-0.5">{toast.subtitle}</div>}
         </div>
 
-        <div className="absolute inset-x-0 bottom-0 h-[2px] bg-white/10">
+        {/* Time left: a short, discreet line inside the card */}
+        <div className="absolute left-4 right-4 bottom-2 h-[2px] rounded-full bg-white/[0.06] overflow-hidden">
           <div
-            className="h-full bg-white origin-left"
+            className="h-full rounded-full bg-white/30"
             style={{
               width: `${progress}%`,
               transition: `width ${toast.duration_ms}ms linear`,

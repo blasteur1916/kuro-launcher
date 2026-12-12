@@ -60,7 +60,7 @@ export function HeroDetails({
   if (!game) {
     return (
       <div className="flex flex-col items-start justify-center max-w-lg z-10">
-        <span className="px-3.5 py-1 rounded-full bg-white/15 backdrop-blur-xl text-xs font-medium text-white/85 mb-5">
+        <span className="px-3.5 py-1 rounded-full bg-white/15 text-xs font-medium text-white/85 mb-5">
           {pick("Bibliothèque vide", "Empty library", "Biblioteca vacía", "Leere Bibliothek")}
         </span>
         <h1 className="text-4xl font-bold tracking-tight text-white mb-3">
@@ -96,26 +96,28 @@ export function HeroDetails({
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -6 }}
         transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-        className="flex flex-col items-start max-w-[500px] z-10"
+        className="flex flex-col items-start max-w-[560px] z-10"
       >
         {/* Large transparent game logo or clean fallback display title */}
-        <div className="min-h-[96px] flex items-end mb-5 w-full">
+        <div className="min-h-[96px] flex items-end mb-6 w-full">
           {showLogo ? (
             <img
               src={logoSrc}
               alt={game.name}
               onError={() => setLogoError(true)}
-              className="max-h-36 max-w-[380px] w-auto object-contain object-left drop-shadow-[0_10px_24px_rgba(0,0,0,0.65)]"
+              className="max-h-[clamp(7rem,17vh,11rem)] max-w-[440px] w-auto object-contain object-left drop-shadow-[0_10px_24px_rgba(0,0,0,0.65)]"
             />
           ) : (
-            <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white [text-shadow:0_4px_18px_rgba(0,0,0,0.75)] leading-tight py-1">
+            <h1 className="text-[clamp(2.4rem,4vw,4rem)] font-extrabold tracking-tight text-white [text-shadow:0_4px_18px_rgba(0,0,0,0.75)] leading-tight py-1">
               {game.name}
             </h1>
           )}
         </div>
 
         {/* Quick info metadata */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-white/85 mb-7 drop-shadow">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-white/75 mb-7 drop-shadow">
+          <span className="font-semibold text-white">{PLATFORM_LABELS[game.source] ?? game.source}</span>
+          <span className="w-1 h-1 rounded-full bg-white/35" />
           {(game.source !== "local" || game.playtime_minutes > 0) && (
             <>
               <span className="inline-flex items-center gap-1.5">
@@ -158,13 +160,13 @@ export function HeroDetails({
               data-pad-default
               onClick={() => onStop(game)}
               disabled={stopping}
-              className="group inline-flex items-center gap-2.5 h-11 px-6 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-2xl text-white font-semibold text-xs tracking-wider uppercase shadow-[0_10px_30px_rgba(0,0,0,0.35)] active:scale-[0.98] transition disabled:opacity-70"
+              className="group inline-flex items-center gap-2.5 h-12 px-8 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold text-[15px] shadow-[0_10px_30px_rgba(0,0,0,0.35)] active:scale-[0.98] transition disabled:opacity-70"
             >
               <Square className="w-3 h-3 fill-current rounded-[2px]" strokeWidth={2} />
               <span>
                 {stopping
-                  ? pick("ARRÊT...", "STOPPING...", "DETENIENDO...", "STOPPT...")
-                  : pick("ARRÊTER", "STOP", "DETENER", "STOPPEN")}
+                  ? pick("Arrêt...", "Stopping...", "Deteniendo...", "Stoppt...")
+                  : pick("Arrêter", "Stop", "Detener", "Stoppen")}
               </span>
             </button>
           ) : game.source === "steam" && !game.install_dir ? (
@@ -172,11 +174,11 @@ export function HeroDetails({
               data-pad-default
               onClick={() => onPlay(game)}
               disabled={launching}
-              className="group inline-flex items-center gap-2.5 h-11 px-7 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs tracking-wider uppercase shadow-[0_10px_30px_rgba(0,0,0,0.45)] active:scale-[0.98] transition disabled:opacity-70"
+              className="group inline-flex items-center gap-2.5 h-12 px-8 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-[15px] shadow-[0_10px_30px_rgba(0,0,0,0.45)] active:scale-[0.98] transition disabled:opacity-70"
             >
               <Download className="w-4 h-4" strokeWidth={2} />
               <span>
-                {pick("INSTALLER SUR STEAM", "INSTALL ON STEAM", "INSTALAR EN STEAM", "AUF STEAM INSTALLIEREN")}
+                {pick("Installer sur Steam", "Install on Steam", "Instalar en Steam", "Auf Steam installieren")}
               </span>
             </button>
           ) : (
@@ -184,42 +186,38 @@ export function HeroDetails({
               data-pad-default
               onClick={() => onPlay(game)}
               disabled={launching}
-              className="group inline-flex items-center gap-2.5 h-11 px-7 rounded-full bg-white text-zinc-950 font-bold text-xs tracking-wider uppercase shadow-[0_10px_30px_rgba(0,0,0,0.45)] hover:bg-zinc-100 active:scale-[0.98] transition disabled:opacity-70"
+              className="group inline-flex items-center gap-2.5 h-12 px-9 rounded-full bg-white text-zinc-950 font-bold text-[15px] shadow-[0_10px_30px_rgba(0,0,0,0.45)] hover:bg-zinc-100 active:scale-[0.98] transition disabled:opacity-70"
             >
               {justLaunched ? (
                 <Check className="w-4 h-4" strokeWidth={2.2} />
               ) : (
-                <Play className="w-3.5 h-3.5 fill-current" strokeWidth={1.8} />
+                <Play className="w-4 h-4 fill-current" strokeWidth={1.8} />
               )}
               <span>
                 {justLaunched
-                  ? pick("LANCÉ", "LAUNCHED", "INICIADO", "GESTARTET")
+                  ? pick("Lancé", "Launched", "Iniciado", "Gestartet")
                   : launching
-                    ? pick("LANCEMENT...", "LAUNCHING...", "INICIANDO...", "STARTET...")
-                    : pick("JOUER", "PLAY", "JUGAR", "SPIELEN")}
+                    ? pick("Lancement...", "Launching...", "Iniciando...", "Startet...")
+                    : pick("Jouer", "Play", "Jugar", "Spielen")}
               </span>
             </button>
           )}
 
           <button
             onClick={() => onToggleFavorite(game)}
-            className={`inline-flex items-center gap-2 h-11 px-5 rounded-full backdrop-blur-2xl text-xs font-semibold tracking-wider uppercase transition active:scale-[0.98] ${
+            title={
               game.is_favorite
-                ? "bg-white/25 text-white"
-                : "bg-white/12 text-white/90 hover:bg-white/20 hover:text-white"
+                ? pick("Retirer des favoris", "Remove from favorites", "Quitar de favoritos", "Aus Favoriten entfernen", "Usuń z ulubionych")
+                : pick("Ajouter aux favoris", "Add to favorites", "Añadir a favoritos", "Zu Favoriten", "Dodaj do ulubionych")
+            }
+            className={`w-12 h-12 rounded-full inline-flex items-center justify-center transition active:scale-[0.96] ${
+              game.is_favorite ? "bg-white/25" : "bg-black/45 hover:bg-white/20"
             }`}
           >
             <Star
-              className={`w-3.5 h-3.5 ${
-                game.is_favorite ? "fill-amber-400 text-amber-400" : "text-white/90"
-              }`}
+              className={`w-[18px] h-[18px] ${game.is_favorite ? "fill-white text-white" : "text-white/85"}`}
               strokeWidth={1.85}
             />
-            <span>
-              {game.is_favorite
-                ? pick("FAVORI", "FAVORITE", "FAVORITO", "FAVORIT")
-                : pick("AJOUTER AUX FAVORIS", "ADD TO FAVORITES", "AÑADIR A FAVORITOS", "ZU FAVORITEN")}
-            </span>
           </button>
         </div>
       </motion.div>

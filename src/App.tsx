@@ -23,13 +23,16 @@ import { useGamepadNavigation } from "./lib/gamepadNav";
 import { installSmoothWheelScroll } from "./lib/smoothScroll";
 import { HeroBackdrop } from "./components/HeroBackdrop";
 import { HeroDetails } from "./components/HeroDetails";
-import { LeftDock } from "./components/LeftDock";
+import { HomeShelf } from "./components/HomeShelf";
+import { FriendsButton, NavBar } from "./components/NavBar";
+import { SteamAccountMenu } from "./components/SteamAccountMenu";
 import { TopBar } from "./components/TopBar";
-import { FriendsDock } from "./components/FriendsDock";
 import { LibraryGrid } from "./components/LibraryGrid";
 import type { SettingsTab } from "./components/SettingsView";
 import { GameDossier } from "./components/GameDossier";
 import { BrandLogo } from "./components/BrandLogo";
+import { Download, X } from "lucide-react";
+import { Toast, toastKind, type ToastMessage } from "./components/Toast";
 import { dlog, watchFrames } from "./lib/debug";
 
 // Settings (charts, plugins…) and Captures (video editor) are most of the UI
@@ -38,10 +41,12 @@ const loadSettingsView = () => import("./components/SettingsView");
 const loadCapturesView = () => import("./components/CapturesView");
 const SettingsView = lazy(() => loadSettingsView().then((m) => ({ default: m.SettingsView })));
 const CapturesView = lazy(() => loadCapturesView().then((m) => ({ default: m.CapturesView })));
+const BigScreenView = lazy(() => import("./components/BigScreenView").then((m) => ({ default: m.BigScreenView })));
 
 export default function App() {
   const [games, setGames] = useState<Game[]>([]);
   const [runningGameIds, setRunningGameIds] = useState<Set<string>>(new Set());
+  const [bigScreen, setBigScreen] = useState(false);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("hero");
   const [libraryFilter, setLibraryFilter] = useState<"all" | "favorites">("all");
@@ -130,12 +135,11 @@ export default function App() {
   const [steamPath, setSteamPath] = useState<string | null>(null);
   const [epicPath, setEpicPath] = useState<string | null>(null);
   const [social, setSocial] = useState<SteamSocialData | null>(null);
-  const [socialLoading, setSocialLoading] = useState(false);
   const [refreshingLibrary, setRefreshingLibrary] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [justLaunched, setJustLaunched] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [bootMessage, setBootMessage] = useState("");
   const [captures, setCaptures] = useState<CaptureItem[]>([]);
@@ -175,14 +179,22 @@ export default function App() {
   const heroScrollRef = useRef<HTMLDivElement>(null);
 
   const lang = normalizeLang(settings.language);
+  // Messages written by the backend (errors, Discord presence, tags) follow the UI language.
+  useEffect(() => {
+    void api.setUiLanguage(lang).catch(() => {});
+  }, [lang]);
   const pick = (fr: string, en: string, es?: string, de?: string, pl?: string) =>
     pickText(lang, fr, en, es, de, pl);
 
   const showToast = useCallback((message: string) => {
-    setToast(message);
+    const kind = toastKind(message);
+    // Errors stay a bit longer: they usually need reading.
+    const durationMs = kind === "error" ? 5500 : Math.min(6000, 2800 + message.length * 25);
+    const id = Date.now() + Math.random();
+    setToast({ id, text: message, kind, durationMs });
     setTimeout(() => {
-      setToast((prev) => (prev === message ? null : prev));
-    }, 3200);
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, durationMs);
   }, []);
 
   const loadLibrary = useCallback(async () => {
@@ -229,14 +241,11 @@ export default function App() {
   }, []);
 
   const loadSocial = useCallback(async () => {
-    setSocialLoading(true);
     try {
       const data = await api.getSteamSocial();
       setSocial(data);
     } catch {
       // Silently ignore network issues; local info remains available
-    } finally {
-      setSocialLoading(false);
     }
   }, []);
 
@@ -296,13 +305,20 @@ export default function App() {
     return installSmoothWheelScroll(!(settings.reduced_motion ?? false));
   }, [settings.reduced_motion]);
 
-  // Block F11 fullscreen globally and close active overlays with Escape
+  // The fullscreen mode also takes the whole screen; leaving it restores the window.
+  const bigScreenMounted = useRef(false);
+  useEffect(() => {
+    if (!bigScreenMounted.current) {
+      bigScreenMounted.current = true;
+      return;
+    }
+    void getCurrentWindow().setFullscreen(bigScreen).catch(() => {});
+  }, [bigScreen]);
+  const exitBigScreen = useCallback(() => setBigScreen(false), []);
+
+  // Escape closes the active overlay
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F11") {
-        e.preventDefault();
-        return;
-      }
       if (e.key !== "Escape" || viewMode === "hero") return;
       if (
         e.target instanceof HTMLInputElement ||
@@ -341,6 +357,10 @@ export default function App() {
     const unlistenPlaytime = listen("playtime-updated", () => {
       void loadLibrary();
     });
+    // A game was installed or removed in a launcher while Kuro is open.
+    const unlistenLibrary = listen("library-changed", () => {
+      void loadLibrary();
+    });
 
     // Thumbnails finished generating in the background: swap them in without the refresh spinner
     const unlistenThumbs = listen("thumbs-updated", () => {
@@ -358,6 +378,7 @@ export default function App() {
       void unlistenCreated.then((fn) => fn());
       void unlistenNotice.then((fn) => fn());
       void unlistenPlaytime.then((fn) => fn());
+      void unlistenLibrary.then((fn) => fn());
       void unlistenReplay.then((fn) => fn());
       void unlistenThumbs.then((fn) => fn());
     };
@@ -382,8 +403,9 @@ export default function App() {
 
   // Auto-refresh Steam profile & friends every 60 seconds
   useEffect(() => {
+    // Skipped while Kuro is hidden: no network while a game is being played.
     const interval = setInterval(() => {
-      void loadSocial();
+      if (!document.hidden) void loadSocial();
     }, 60_000);
     return () => clearInterval(interval);
   }, [loadSocial]);
@@ -401,7 +423,9 @@ export default function App() {
         .catch((e) => dlog("captures", "status poll failed", e));
     };
     sync();
-    const interval = setInterval(sync, 4_000);
+    const interval = setInterval(() => {
+      if (!document.hidden) sync();
+    }, 4_000);
     return () => clearInterval(interval);
   }, [viewMode]);
 
@@ -421,14 +445,6 @@ export default function App() {
     return copy;
   }, [games, settings.default_sort]);
 
-  const quickListGames = useMemo(() => {
-    if (!settings.hide_unplayed_quick) return sortedGames;
-    const played = sortedGames.filter(
-      (g) => g.last_played > 0 || g.playtime_minutes > 0 || g.source !== "steam"
-    );
-    return played.length > 0 ? played : sortedGames;
-  }, [sortedGames, settings.hide_unplayed_quick]);
-
   const selectedGame = useMemo(
     () =>
       sortedGames.find((g) => g.id === selectedGameId) ??
@@ -438,24 +454,12 @@ export default function App() {
     [sortedGames, uninstalledSteamGames, selectedGameId]
   );
 
-  const quickDockGames = useMemo(() => {
-    const favs = sortedGames.filter((g) => g.is_favorite);
-    const seen = new Set(favs.map((g) => g.id));
-    const merged = [...favs];
-    for (const g of quickListGames) {
-      if (!seen.has(g.id)) {
-        merged.push(g);
-        seen.add(g.id);
-      }
-    }
-    const configured = Math.min(16, Math.max(4, settings.right_list_count ?? 10));
-    const limit = Math.min(16, Math.max(favs.length, configured));
-    return merged.slice(0, limit);
-  }, [sortedGames, quickListGames, settings.right_list_count]);
+  const recentGames = useMemo(() => {
+    const played = games.filter((g) => g.last_played > 0).sort((a, b) => b.last_played - a.last_played);
+    return (played.length > 0 ? played : sortedGames).slice(0, 14);
+  }, [games, sortedGames]);
 
-  const hasFriendsDock = Boolean(
-    (settings.show_friends ?? true) && (social?.friends?.length ?? 0) > 0
-  );
+  const hasFriendsDock = false;
 
   const loadUninstalledSteam = useCallback(
     async (notify = false) => {
@@ -1150,29 +1154,22 @@ export default function App() {
         />
 
         {/* Left Navigation Dock */}
-        <LeftDock
+        <NavBar
           activeView={viewMode}
           onSelectView={(mode) => {
             if (mode === "library") setLibraryFilter("all");
             if (mode === "settings") setSettingsTab("activity");
             setViewMode(mode);
           }}
-          onRefresh={() => void loadLibrary()}
-          refreshing={refreshingLibrary}
         />
 
         {/* Frameless Title Bar + Top-Right Quick Game Dock & Profile */}
         <TopBar
-          quickGames={quickDockGames}
           allGames={sortedGames}
-          selectedGameId={selectedGame?.id ?? null}
           profile={social?.profile ?? null}
           profileCustom={settings.profile_custom}
-          socialLoading={socialLoading}
           showGameAndProfile={viewMode === "hero"}
-          showFavorites={settings.show_favorites_bar ?? true}
           showProfile={settings.show_profile_pill ?? true}
-          heroScrolled={heroScrolled}
           onSelectGame={handleSelectGame}
           onPlayGame={(g) => void handlePlay(g)}
           onOpenLibrary={() => {
@@ -1181,10 +1178,33 @@ export default function App() {
           }}
           onRefreshSocial={() => void loadSocial()}
           onUpdateProfileCustom={handleUpdateProfileCustom}
+          onEnterBigScreen={() => setBigScreen(true)}
+          extra={
+            <>
+              <SteamAccountMenu
+                onSwitched={(persona) => {
+                  showToast(
+                    pick(
+                      `Steam redémarre sur ${persona}…`,
+                      `Steam is restarting on ${persona}…`,
+                      `Steam se reinicia en ${persona}…`,
+                      `Steam startet neu mit ${persona}…`,
+                      `Steam uruchamia się na ${persona}…`
+                    )
+                  );
+                  // Steam needs a few seconds to sign in before its data is fresh.
+                  window.setTimeout(() => {
+                    void loadLibrary();
+                    void loadSocial();
+                  }, 8000);
+                }}
+              />
+              {(settings.show_friends ?? true) && <FriendsButton friends={social?.friends ?? []} />}
+            </>
+          }
         />
 
         {/* Right Friends Dock */}
-        {hasFriendsDock && <FriendsDock friends={social?.friends ?? []} />}
 
         {/* Main Hero Foreground View + Scrollable Game Dossier below */}
         {viewMode === "hero" && (
@@ -1197,8 +1217,8 @@ export default function App() {
             className="relative z-10 h-full w-full overflow-y-auto no-scrollbar"
           >
             <main
-              className={`relative h-screen w-full flex items-center justify-between pl-28 pt-16 pb-20 ${
-                hasFriendsDock ? "pr-28" : "pr-10"
+              className={`relative h-screen w-full flex flex-col justify-end gap-[5vh] pl-[4vw] pt-24 pb-8 ${
+                "pr-[4vw]"
               }`}
             >
               {(!initialLoading || selectedGame) && (
@@ -1216,6 +1236,17 @@ export default function App() {
                   onOpenSettings={() => setViewMode("settings")}
                 />
               )}
+              <HomeShelf
+                games={(settings.show_favorites_bar ?? true) ? recentGames : []}
+                selectedId={selectedGame?.id ?? null}
+                runningGameIds={runningGameIds}
+                onSelect={handleSelectGame}
+                onPlay={(g) => void handlePlay(g)}
+                onOpenLibrary={() => {
+                  setLibraryFilter("all");
+                  setViewMode("library");
+                }}
+              />
             </main>
 
             <GameDossier
@@ -1257,11 +1288,18 @@ export default function App() {
               onPlayGame={(g) => void handlePlay(g)}
               onStopGame={(g) => void handleStop(g)}
               onToggleFavorite={(g) => void handleToggleFavorite(g)}
+              collections={settings.collections ?? []}
+              onChangeCollections={(next) => {
+                setSettings((prev) => ({ ...prev, collections: next }));
+                void api.saveCollections(next).then(setSettings).catch(() => {});
+              }}
               onOpenSettings={() => {
                 setSettingsTab("local");
                 setViewMode("settings");
               }}
               onClose={() => setViewMode("hero")}
+              onRefresh={() => void loadLibrary()}
+              refreshing={refreshingLibrary}
             />
           )}
 
@@ -1284,6 +1322,25 @@ export default function App() {
                 onSendToDiscord={handleSendToDiscord}
                 onTakeScreenshot={handleTakeScreenshot}
                 onDeleteCapture={handleDeleteCapture}
+                onTrimClip={async (path, start, end) => {
+                  try {
+                    const item = await api.trimClip(path, start, end);
+                    setCaptures((prev) => [item, ...prev]);
+                    showToast(pick("Clip découpé enregistré", "Trimmed clip saved", "Clip recortado guardado", "Geschnittener Clip gespeichert", "Przycięty klip zapisany"));
+                  } catch (err) {
+                    showToast(String(err));
+                  }
+                }}
+                onShareLink={async (path) => {
+                  try {
+                    const res = await api.shareClipLink(path, 4320);
+                    showToast(pick("Lien de partage copié", "Share link copied", "Enlace copiado", "Freigabelink kopiert", "Link skopiowany"));
+                    return res.url;
+                  } catch (err) {
+                    showToast(String(err));
+                    return null;
+                  }
+                }}
                 onOpenFolder={handleOpenCapturesFolder}
                 onOpenCaptureSettings={() => {
                   setSettingsTab("captures");
@@ -1311,6 +1368,18 @@ export default function App() {
                 onUpdateBoostSettings={handleUpdateBoostSettings}
                 onApplyBoostPreset={handleApplyBoostPreset}
                 onUpdateDiscordSettings={handleUpdateDiscordSettings}
+                onUpdateStreamable={async (email, password) => {
+                  try {
+                    setSettings(await api.setStreamableAccount(email, password));
+                    showToast(
+                      email
+                        ? pick("Compte Streamable enregistré", "Streamable account saved", "Cuenta de Streamable guardada", "Streamable-Konto gespeichert", "Zapisano konto Streamable")
+                        : pick("Streamable déconnecté", "Signed out of Streamable", "Sesión de Streamable cerrada", "Von Streamable abgemeldet", "Wylogowano ze Streamable")
+                    );
+                  } catch (err) {
+                    showToast(String(err));
+                  }
+                }}
                 onUpdateGamepadSettings={handleUpdateGamepadSettings}
                 onResetCustomHeroes={handleResetCustomHeroes}
                 onRefreshBoostStatus={() => void loadRunningGames()}
@@ -1370,20 +1439,28 @@ export default function App() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
-              className="fixed bottom-5 left-24 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-black/95 border border-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.85)] text-xs text-white"
+              className="fixed bottom-6 left-[4vw] z-50 flex items-center gap-3 pl-3 pr-4 py-3 rounded-2xl bg-zinc-900 shadow-[0_20px_50px_rgba(0,0,0,0.6)] text-xs text-white"
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+              <span className="w-7 h-7 rounded-full bg-white text-zinc-950 flex items-center justify-center shrink-0">
+                <Download className="w-4 h-4" />
+              </span>
               <div className="flex flex-col">
                 <span className="font-semibold">
                   {pick(
                     `Mise à jour disponible : v${availableUpdate.latest_version}`,
-                    `Update available: v${availableUpdate.latest_version}`
+                    `Update available: v${availableUpdate.latest_version}`,
+                    `Actualización disponible: v${availableUpdate.latest_version}`,
+                    `Update verfügbar: v${availableUpdate.latest_version}`,
+                    `Dostępna aktualizacja: v${availableUpdate.latest_version}`
                   )}
                 </span>
                 <span className="text-[11px] text-white/50">
                   {pick(
                     `Version actuelle v${availableUpdate.current_version}`,
-                    `Current v${availableUpdate.current_version}`
+                    `Current v${availableUpdate.current_version}`,
+                    `Versión actual v${availableUpdate.current_version}`,
+                    `Aktuell v${availableUpdate.current_version}`,
+                    `Obecna v${availableUpdate.current_version}`
                   )}
                 </span>
               </div>
@@ -1394,43 +1471,48 @@ export default function App() {
                 className="ml-1 h-7 px-3 rounded-full bg-white text-zinc-950 font-semibold hover:bg-zinc-100 transition disabled:opacity-60"
               >
                 {installingUpdate
-                  ? pick("Téléchargement...", "Downloading...")
-                  : pick("Mettre à jour", "Update")}
+                  ? pick("Téléchargement...", "Downloading...", "Descargando...", "Wird geladen...", "Pobieranie...")
+                  : pick("Mettre à jour", "Update", "Actualizar", "Aktualisieren", "Aktualizuj")}
               </button>
               <button
                 type="button"
                 onClick={() => void api.openReleasePage(availableUpdate.release_url).catch(() => {})}
-                className="text-[11px] text-white/60 hover:text-white underline"
+                className="h-7 px-3 rounded-full text-[11px] font-medium text-white/70 hover:text-white hover:bg-white/[0.08] transition"
               >
-                {pick("Notes", "Notes")}
+                {pick("Notes", "Notes", "Notas", "Notizen", "Notatki")}
               </button>
               <button
                 type="button"
                 onClick={handleDismissUpdate}
-                aria-label={pick("Ignorer", "Dismiss")}
-                className="text-white/45 hover:text-white pl-1"
+                aria-label={pick("Ignorer", "Dismiss", "Ignorar", "Ausblenden", "Odrzuć")}
+                className="w-7 h-7 rounded-full flex items-center justify-center text-white/45 hover:text-white hover:bg-white/[0.08] transition"
               >
-                ×
+                <X className="w-3.5 h-3.5" />
               </button>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Discreet toast notification */}
-        <AnimatePresence>
-          {toast && (
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              className={`fixed bottom-5 z-50 px-4 py-2 rounded-full bg-black/85 backdrop-blur-xl text-xs font-medium text-white shadow-xl ${
-                hasFriendsDock ? "right-28" : "right-8"
-              }`}
-            >
-              {toast}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* Fullscreen mode (window button next to minimize) */}
+        <Suspense fallback={null}>
+          <AnimatePresence>
+            {bigScreen && (
+              <BigScreenView
+                games={sortedGames}
+                collections={settings.collections ?? []}
+                runningGameIds={runningGameIds}
+                profile={social?.profile ?? null}
+                onPlay={(g) => void handlePlay(g)}
+                onStop={(g) => void handleStop(g)}
+                onToggleFavorite={(g) => void handleToggleFavorite(g)}
+                onExit={exitBigScreen}
+              />
+            )}
+          </AnimatePresence>
+        </Suspense>
+
+        {/* Notification */}
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     </MotionConfig>
     </I18nProvider>

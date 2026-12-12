@@ -186,8 +186,9 @@ export function HeroBackdrop({
   // Auto-advance slideshow smoothly every 8s while viewing Hero (never when custom hero is set)
   useEffect(() => {
     if (dimmed || hasCustomHero || slides.length <= 1) return;
+    // No image decode while Kuro is hidden (a game is usually running).
     const timer = window.setInterval(() => {
-      setSlideIndex((prev) => (prev + 1) % slides.length);
+      if (!document.hidden) setSlideIndex((prev) => (prev + 1) % slides.length);
     }, 8000);
     return () => window.clearInterval(timer);
   }, [dimmed, hasCustomHero, slides.length]);
@@ -277,7 +278,7 @@ export function HeroBackdrop({
       <div className={`absolute inset-0 bg-gradient-to-b ${vignetteClasses.top}`} />
 
       {dimmed && (
-        <div className="absolute inset-0 bg-black/55 backdrop-blur-md transition-opacity duration-300" />
+        <div className="absolute inset-0 bg-black/55 transition-opacity duration-300" />
       )}
     </div>
   );

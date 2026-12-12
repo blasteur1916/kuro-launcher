@@ -5,12 +5,10 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Camera,
   Check,
-  Gamepad2,
   Image as ImageIcon,
-  LayoutGrid,
+  Maximize2,
   Minus,
   Play,
-  RefreshCw,
   RotateCcw,
   Search,
   User,
@@ -29,21 +27,18 @@ import { fallbackArt } from "../lib/fallbackArt";
 import { getActiveLanguage, pickText, useI18n } from "../lib/i18n";
 
 interface TopBarProps {
-  quickGames: Game[];
   allGames: Game[];
-  selectedGameId: string | null;
   profile: SteamProfile | null;
   profileCustom?: ProfileCustomization;
-  socialLoading: boolean;
   showGameAndProfile?: boolean;
-  showFavorites?: boolean;
   showProfile?: boolean;
-  heroScrolled?: boolean;
   onSelectGame: (game: Game) => void;
   onPlayGame: (game: Game) => void;
   onOpenLibrary: () => void;
   onRefreshSocial: () => void;
   onUpdateProfileCustom: (next: ProfileCustomization) => Promise<void>;
+  onEnterBigScreen: () => void;
+  extra?: React.ReactNode;
 }
 
 type PickFn = (fr: string, en: string, es?: string, de?: string, pl?: string) => string;
@@ -150,95 +145,26 @@ function resolveStatusDisplay(
   return { dotClass, text };
 }
 
-function GameDockIcon({
-  game,
-  isSelected,
-  onClick,
-}: {
-  game: Game;
-  isSelected: boolean;
-  onClick: () => void;
-}) {
-  const [imgIdx, setImgIdx] = useState(0);
-
-  const candidates = useMemo(() => {
-    const raw: string[] = [];
-    if (game.icon_url) raw.push(resolveImageSrc(game.icon_url));
-    if (game.cover_url) raw.push(resolveImageSrc(game.cover_url));
-    if (game.hero_url) raw.push(resolveImageSrc(game.hero_url));
-    if (game.source === "steam" && game.appid) {
-      raw.push(
-        `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${game.appid}/capsule_231x87.jpg`
-      );
-      raw.push(
-        `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${game.appid}/library_600x900.jpg`
-      );
-    }
-    raw.push(fallbackArt(game));
-    return Array.from(new Set(raw.filter(Boolean)));
-  }, [game.id, game.name, game.icon_url, game.cover_url, game.hero_url, game.source, game.appid]);
-
-  useEffect(() => {
-    setImgIdx(0);
-  }, [game.id, candidates]);
-
-  const activeSrc = imgIdx < candidates.length ? candidates[imgIdx] : "";
-
-  return (
-    <div className="relative group/dockitem">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-label={game.name}
-        className={`relative w-7 h-7 rounded-full overflow-hidden transition-opacity duration-150 flex items-center justify-center bg-zinc-900 ${
-          isSelected
-            ? "ring-2 ring-white/85 opacity-100"
-            : "opacity-70 hover:opacity-100"
-        }`}
-      >
-        {activeSrc ? (
-          <img
-            src={activeSrc}
-            alt={game.name}
-            decoding="async"
-            onError={() => setImgIdx((prev) => prev + 1)}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <Gamepad2 className="w-4 h-4 text-white/60" strokeWidth={1.75} />
-        )}
-      </button>
-
-      {/* Stylized hover tooltip */}
-      <div className="pointer-events-none opacity-0 group-hover/dockitem:opacity-100 transition-opacity duration-150 absolute top-11 left-1/2 -translate-x-1/2 z-50 whitespace-nowrap px-2.5 py-1 rounded-lg bg-black border border-white/10 text-[11px] font-medium text-white shadow-2xl">
-        {game.name}
-      </div>
-    </div>
-  );
-}
-
 export function TopBar({
-  quickGames,
   allGames,
-  selectedGameId,
   profile,
   profileCustom,
-  socialLoading,
   showGameAndProfile = true,
-  showFavorites = true,
   showProfile = true,
-  heroScrolled = false,
   onSelectGame,
   onPlayGame,
   onOpenLibrary,
   onRefreshSocial,
   onUpdateProfileCustom,
+  onEnterBigScreen,
+  extra,
 }: TopBarProps) {
   const { pick } = useI18n();
   const [profileOpen, setProfileOpen] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchExpanded = searchOpen || searchQuery.length > 0;
   const [draft, setDraft] = useState<ProfileCustomization>(
     profileCustom ?? DEFAULT_PROFILE_CUSTOM
   );
@@ -397,15 +323,19 @@ export function TopBar({
       />
 
       {/* Aligned Top-Right Pills + Home Search + Discreet Window Controls */}
-      <header className="fixed top-4 right-5 z-40 flex items-center gap-2.5 pointer-events-none">
+      <header className="fixed top-4 right-[4vw] z-40 flex items-center gap-2.5 pointer-events-none">
+        {extra}
         {showGameAndProfile && (
           <div ref={searchContainerRef} className="pointer-events-auto relative">
+            {/* Collapsed to an icon until used (click or Ctrl+K) */}
             <div
-              className={`h-11 flex items-center gap-2 px-3.5 rounded-full bg-black border border-white/10 focus-within:border-white/30 shadow-[0_10px_30px_rgba(0,0,0,0.65)] transition-all duration-200 ${
-                heroScrolled || searchOpen || searchQuery ? "w-64" : "w-48"
+              onClick={() => searchInputRef.current?.focus()}
+              title={searchExpanded ? undefined : pick("Rechercher (Ctrl+K)", "Search (Ctrl+K)", "Buscar (Ctrl+K)", "Suchen (Strg+K)", "Szukaj (Ctrl+K)")}
+              className={`h-11 flex items-center gap-2 rounded-full bg-black shadow-[0_10px_30px_rgba(0,0,0,0.65)] transition-all duration-200 ${
+                searchExpanded ? "w-64 px-3.5" : "w-11 justify-center cursor-pointer text-white/65 hover:text-white"
               }`}
             >
-              <Search className="w-3.5 h-3.5 text-white/45 shrink-0" />
+              <Search className={`w-4 h-4 shrink-0 ${searchExpanded ? "text-white/45" : ""}`} strokeWidth={1.85} />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -430,7 +360,9 @@ export function TopBar({
                   `Buscar (${allGames.length})...`,
                   `Suchen (${allGames.length})...`
                 )}
-                className="w-full bg-transparent text-xs text-white placeholder:text-white/40 focus:outline-none"
+                className={`bg-transparent text-xs text-white placeholder:text-white/40 focus:outline-none ${
+                  searchExpanded ? "w-full" : "w-0 absolute opacity-0"
+                }`}
               />
               {searchQuery && (
                 <button
@@ -517,96 +449,41 @@ export function TopBar({
           </div>
         )}
 
-        {showGameAndProfile && showFavorites && quickGames.length > 0 && (
-          <div className="pointer-events-auto h-11 flex items-center gap-2 px-2.5 rounded-full bg-black border-0 shadow-[0_10px_30px_rgba(0,0,0,0.65)]">
-            <div className="flex items-center gap-1.5">
-              {quickGames.map((game) => (
-                <GameDockIcon
-                  key={game.id}
-                  game={game}
-                  isSelected={game.id === selectedGameId}
-                  onClick={() => onSelectGame(game)}
-                />
-              ))}
-            </div>
-
-            <div className="h-5 border-l border-white/10 mx-0.5" />
-
-            <button
-              type="button"
-              onClick={onOpenLibrary}
-              title={pick("Voir toute la bibliothèque", "View full library", "Ver toda la biblioteca", "Gesamte Bibliothek anzeigen")}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 transition"
-            >
-              <LayoutGrid className="w-4 h-4" strokeWidth={1.75} />
-            </button>
-          </div>
-        )}
-
         {showGameAndProfile && showProfile && (
           <div ref={profileContainerRef} className="pointer-events-auto relative">
+            {/* Avatar only; name, status and editing live in the popover */}
             <div
               role="button"
               tabIndex={0}
-              onClick={() => setProfileOpen((v) => !v)}
+              onClick={() => {
+                if (!profileOpen) onRefreshSocial();
+                setProfileOpen((v) => !v);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
+                  if (!profileOpen) onRefreshSocial();
                   setProfileOpen((v) => !v);
                 }
               }}
-              title={pick("Personnaliser le profil", "Customize profile", "Personalizar perfil", "Profil anpassen")}
-              className="h-11 flex items-center gap-2.5 pl-2.5 pr-4 rounded-full bg-black border-0 shadow-[0_10px_30px_rgba(0,0,0,0.65)] cursor-pointer hover:bg-zinc-950 transition-colors"
+              title={`${effectiveName} · ${effectiveStatus.text}`}
+              className="w-11 h-11 flex items-center justify-center rounded-full bg-black shadow-[0_10px_30px_rgba(0,0,0,0.65)] cursor-pointer hover:bg-zinc-900 transition-colors"
             >
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRefreshSocial();
-                }}
-                title={pick("Actualiser le statut Steam", "Refresh Steam status", "Actualizar estado de Steam", "Steam-Status aktualisieren")}
-                className="w-6 h-6 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 transition"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${socialLoading ? "animate-spin" : ""}`}
-                />
-              </button>
-
-              <div className="flex items-center gap-2.5 text-left">
-                <div className="relative w-7 h-7 rounded-full overflow-visible shrink-0">
-                  <div
-                    className={`w-7 h-7 rounded-full overflow-hidden bg-zinc-800 ${effectiveRingClass}`}
-                  >
-                    {effectiveAvatar ? (
-                      <img
-                        src={effectiveAvatar}
-                        alt={effectiveName}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-white/65">
-                        <User className="w-3.5 h-3.5" />
-                      </div>
-                    )}
-                  </div>
-                  {(profile || activeCustom.status_mode !== "auto") && (
-                    <span
-                      className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-black ${effectiveStatus.dotClass}`}
-                    />
+              <div className="relative w-7 h-7 rounded-full overflow-visible shrink-0">
+                <div className={`w-7 h-7 rounded-full overflow-hidden bg-zinc-800 ${effectiveRingClass}`}>
+                  {effectiveAvatar ? (
+                    <img src={effectiveAvatar} alt={effectiveName} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-white/65">
+                      <User className="w-3.5 h-3.5" />
+                    </div>
                   )}
                 </div>
-
-                <div className="flex flex-col leading-tight">
-                  <span className="text-xs font-semibold text-white max-w-[130px] truncate">
-                    {effectiveName}
-                  </span>
-                  <span className="text-[10px] text-white/65 flex items-center gap-1 max-w-[140px] truncate">
-                    <span
-                      className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${effectiveStatus.dotClass}`}
-                    />
-                    <span className="truncate">{effectiveStatus.text}</span>
-                  </span>
-                </div>
+                {(profile || activeCustom.status_mode !== "auto") && (
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-black ${effectiveStatus.dotClass}`}
+                  />
+                )}
               </div>
             </div>
 
@@ -862,6 +739,15 @@ export function TopBar({
             className="w-8 h-8 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 transition"
           >
             <Minus className="w-3.5 h-3.5" strokeWidth={1.85} />
+          </button>
+          <button
+            type="button"
+            onClick={onEnterBigScreen}
+            title={pick("Mode plein écran", "Fullscreen mode", "Modo pantalla completa", "Vollbildmodus", "Tryb pełnoekranowy")}
+            aria-label={pick("Mode plein écran", "Fullscreen mode", "Modo pantalla completa", "Vollbildmodus", "Tryb pełnoekranowy")}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 transition"
+          >
+            <Maximize2 className="w-3.5 h-3.5" strokeWidth={1.85} />
           </button>
           <button
             type="button"

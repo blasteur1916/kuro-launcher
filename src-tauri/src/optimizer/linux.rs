@@ -422,7 +422,7 @@ pub fn apply_windows_baseline_tweaks(settings: &BoostSettings) -> BoostStatus {
         set_mouse_accel_disabled(true);
     }
     let mut guard = runtime_mutex().lock().unwrap_or_else(|e| e.into_inner());
-    guard.last_boost_summary = "Configuration Linux Gaming appliquée".to_string();
+    guard.last_boost_summary = crate::tr!("Configuration Linux Gaming appliquée", "Linux gaming settings applied");
     build_status_snapshot(&guard)
 }
 
@@ -444,8 +444,8 @@ pub fn activate_boost_for_launch(settings: &BoostSettings, game_name: &str, _exe
 
     guard.active = true;
     guard.boosted_game = Some(game_name.to_string());
-    guard.last_boost_summary = format!(
-        "{game_name} · +{freed} Mo RAM · {} app(s) contenues",
+    guard.last_boost_summary = crate::tr!(
+        "{game_name} · +{freed} Mo RAM · {} app(s) contenues", "{game_name} · +{freed} MB RAM · {} app(s) held back",
         guard.throttled_pids.len().max(guard.eco_qos_pids.len())
     );
     build_status_snapshot(&guard)
@@ -494,8 +494,8 @@ pub fn maintain_boost_for_running_game(
     guard.active = true;
     guard.boosted_game = Some(game_name.to_string());
     if first || guard.last_boost_summary.is_empty() {
-        guard.last_boost_summary = format!(
-            "{game_name} · {} processus Haute · {} app(s) contenues",
+        guard.last_boost_summary = crate::tr!(
+            "{game_name} · {} processus Haute · {} app(s) contenues", "{game_name} · {} high-priority process(es) · {} app(s) held back",
             guard.boosted_pids.len(),
             guard.throttled_pids.len().max(guard.eco_qos_pids.len())
         );
@@ -540,7 +540,7 @@ pub fn restore_after_game() -> BoostStatus {
     guard.ram_freed_mb = 0;
     guard.last_ram_trim_at = None;
     if had_active {
-        guard.last_boost_summary = "Système restauré à l'état normal après fermeture".to_string();
+        guard.last_boost_summary = crate::tr!("Système restauré à l'état normal après fermeture", "System restored after the game closed");
     }
     build_status_snapshot(&guard)
 }
@@ -599,9 +599,9 @@ fn realtime_boost_tick(settings: &BoostSettings) {
             .boosted_game
             .clone()
             .or_else(|| guard.foreground_boosted_app.clone())
-            .unwrap_or_else(|| "Système".to_string());
-        guard.last_boost_summary = format!(
-            "Temps réel #{} · Focus: {label} · {} app(s) contenues",
+            .unwrap_or_else(|| crate::tr!("Système", "System"));
+        guard.last_boost_summary = crate::tr!(
+            "Temps réel #{} · Focus: {label} · {} app(s) contenues", "Real-time #{} · Focus: {label} · {} app(s) held back",
             guard.realtime_ticks,
             guard.throttled_pids.len().max(guard.eco_qos_pids.len())
         );

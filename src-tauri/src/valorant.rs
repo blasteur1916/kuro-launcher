@@ -112,9 +112,10 @@ fn norm(s: &str) -> String {
 
 /// Victims of the player's kills in one kill-feed frame. Each feed row reads
 /// "Killer [weapon] Victim": OCR words are grouped into rows by height, and a
-/// row is a kill when the player's name has another name to its right (when
-/// it is the rightmost name, the player is the victim). Each victim is keyed by
-/// its last word: OCR noise around the player's own symbols stays out of it.
+/// row is a kill when a name sits to the right of the player's name past the
+/// weapon icon. Text right next to the player's name is OCR noise from the
+/// agent icon (that is how a death row looks), never a victim. Each victim is
+/// keyed by its first word past the icon (the agent icon after it reads as noise).
 pub fn kill_feed_victims(words: &[OcrWord], player: &str) -> Vec<String> {
     let Some(first) = player.split_whitespace().map(norm).find(|t| !t.is_empty()) else {
         return Vec::new();
@@ -137,10 +138,14 @@ pub fn kill_feed_victims(words: &[OcrWord], player: &str) -> Vec<String> {
         let Some(pos) = row.iter().position(|w| norm(&w.text) == first) else {
             continue;
         };
+        let me = row[pos];
+        // The weapon icon between the two names is at least ~2 letters tall wide.
+        let min_x = me.x + me.w + me.h * 2.0;
         if let Some(victim) = row[pos + 1..]
             .iter()
+            .filter(|w| w.x >= min_x)
             .map(|w| norm(&w.text))
-            .rfind(|t| t.chars().count() >= 2 && *t != first)
+            .find(|t| t.chars().count() >= 2 && t.chars().any(char::is_alphabetic) && *t != first)
         {
             victims.push(victim);
         }
@@ -182,7 +187,7 @@ mod tests {
     }
 
     fn w(text: &str, x: f32, y: f32) -> OcrWord {
-        OcrWord { text: text.to_string(), x, y, h: 20.0 }
+        OcrWord { text: text.to_string(), x, y, w: text.chars().count() as f32 * 10.0, h: 20.0 }
     }
 
     #[test]
@@ -200,6 +205,16 @@ mod tests {
             w("Omen", 480.0, 120.0),
         ];
         assert_eq!(kill_feed_victims(&frame, "Me ミ"), vec!["sova".to_string()]);
+    }
+
+    #[test]
+    fn icon_noise_after_the_players_name_is_not_a_kill() {
+        // "Jett [Vandal] Me Il": the player died, the agent icon read as "Il".
+        let frame = vec![w("Jett", 300.0, 30.0), w("Me", 470.0, 30.0), w("Il", 495.0, 31.0)];
+        assert!(kill_feed_victims(&frame, "Me").is_empty());
+        // "Me [Vandal] Jett 0O": a kill, trailing noise is not taken as the name.
+        let frame = vec![w("Me", 300.0, 30.0), w("Jett", 470.0, 30.0), w("0O", 515.0, 31.0)];
+        assert_eq!(kill_feed_victims(&frame, "Me"), vec!["jett".to_string()]);
     }
 
     #[test]

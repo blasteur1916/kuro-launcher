@@ -11,6 +11,7 @@ use crate::models::{Game, GameDetails};
 
 #[derive(Debug, Clone, Default)]
 pub struct EpicCatalogEntry {
+    pub title: String,
     pub description: String,
     pub developer: String,
     pub release_date: String,
@@ -69,6 +70,7 @@ struct RawCatalogReleaseInfo {
 #[serde(rename_all = "camelCase", default)]
 struct RawCatalogItem {
     id: String,
+    title: String,
     description: String,
     long_description: String,
     developer: String,
@@ -290,6 +292,7 @@ pub fn parse_epic_catalog_json(raw_json: &[u8]) -> HashMap<String, EpicCatalogEn
             .unwrap_or_default();
 
         let entry = EpicCatalogEntry {
+            title: item.title.trim().to_string(),
             description,
             developer: item.developer.trim().to_string(),
             release_date,
@@ -486,6 +489,9 @@ fn load_launcher_installed_fallback(
     catalog: &HashMap<String, EpicCatalogEntry>,
 ) {
     let mut seen: HashSet<String> = games.iter().map(|g| g.id.to_ascii_lowercase()).collect();
+    // A folder already listed is that game; other entries for it are its content packs
+    // (Fortnite's LEGO / Save the World packs showed up as extra, unlaunchable "Fortnite").
+    let mut seen_dirs = install_dirs(games);
     #[cfg(target_os = "windows")]
     let dat_paths = {
         let program_data =
@@ -528,7 +534,7 @@ fn load_launcher_installed_fallback(
                 continue;
             }
             let id = format!("epic_{app_name}");
-            if !seen.insert(id.to_ascii_lowercase()) {
+            if !seen_dirs.insert(norm_dir(&install_loc)) || !seen.insert(id.to_ascii_lowercase()) {
                 continue;
             }
             let item_id = entry.item_id.trim();
@@ -622,22 +628,165 @@ fn scan_epic_launcher_games() -> Vec<Game> {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    {
+        load_installed_items(&mut games, &catalog);
+        let known = install_dirs(&games);
+        games.extend(
+            scan_native_linux_games()
+                .into_iter()
+                .filter(|g| !g.install_dir.as_deref().is_some_and(|d| known.contains(&norm_dir(d)))),
+        );
+    }
+
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     load_launcher_installed_fallback(&mut games, &catalog);
 
     games
 }
 
-/// Data dir of the native Epic Games Launcher for Linux (AppImage).
-#[cfg(target_os = "linux")]
+fn norm_dir(dir: &str) -> String {
+    dir.trim().replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase()
+}
+
+fn install_dirs(games: &[Game]) -> HashSet<String> {
+    games.iter().filter_map(|g| g.install_dir.as_deref()).map(norm_dir).collect()
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct EgiFile {
+    v4: EgiRecord,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct EgiRecord {
+    installation_id: String,
+    state: String,
+    dir: String,
+    sandbox_id: String,
+    item_id: String,
+    artifact_id: String,
+    manifest_data: EgiManifestData,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct EgiManifestData {
+    launch_exe: String,
+    build_size: u64,
+}
+
+/// One game per folder from 2026 `.egi` install records (title-less: the
+/// catalog gives it). A game's content packs share its folder: the record
+/// with a program to launch wins, and their sizes add up.
+fn parse_installed_items(records: Vec<EgiRecord>, catalog: &HashMap<String, EpicCatalogEntry>) -> Vec<Game> {
+    let mut by_dir: Vec<(String, Vec<EgiRecord>)> = Vec::new();
+    for r in records {
+        // Epic's own EOS components use non-GUID ids; Unreal Engine is sandbox "ue".
+        let guid = r.installation_id.len() == 32 && r.installation_id.chars().all(|c| c.is_ascii_hexdigit());
+        if !guid
+            || !r.state.eq_ignore_ascii_case("installed")
+            || r.dir.trim().is_empty()
+            || r.artifact_id.trim().is_empty()
+            || r.sandbox_id.eq_ignore_ascii_case("ue")
+        {
+            continue;
+        }
+        let key = norm_dir(&r.dir);
+        match by_dir.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, list)) => list.push(r),
+            None => by_dir.push((key, vec![r])),
+        }
+    }
+
+    let mut games = Vec::new();
+    for (_, list) in by_dir {
+        let size: u64 = list.iter().map(|r| r.manifest_data.build_size).sum();
+        let Some(main) = list
+            .iter()
+            .find(|r| !r.manifest_data.launch_exe.trim().is_empty())
+            .or_else(|| list.first())
+        else {
+            continue;
+        };
+        let cat = catalog
+            .get(main.item_id.trim())
+            .or_else(|| catalog.get(&main.item_id.trim().to_ascii_lowercase()));
+        let folder = Path::new(main.dir.trim())
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let name = cat
+            .map(|c| c.title.clone())
+            .filter(|t| !t.is_empty())
+            .unwrap_or(folder);
+        let launch = main.manifest_data.launch_exe.trim().replace('/', "\\");
+        games.push(Game {
+            id: format!("epic_{}", main.artifact_id.trim()),
+            appid: Some(format!("{}:{}:{}", main.sandbox_id.trim(), main.item_id.trim(), main.artifact_id.trim())),
+            name,
+            source: "epic".to_string(),
+            size_on_disk: size,
+            last_played: 0,
+            playtime_minutes: 0,
+            playtime_2weeks_minutes: 0,
+            exe_path: (!launch.is_empty()).then(|| Path::new(main.dir.trim()).join(&launch).to_string_lossy().to_string()),
+            install_dir: Some(main.dir.trim().to_string()),
+            hero_url: cat.map(|c| c.hero_url.clone()).unwrap_or_default(),
+            logo_url: cat.map(|c| c.logo_url.clone()).unwrap_or_default(),
+            cover_url: cat.map(|c| c.cover_url.clone()).unwrap_or_default(),
+            icon_url: cat.map(|c| c.icon_url.clone()).unwrap_or_default(),
+            is_favorite: false,
+            tag: "Epic".to_string(),
+        });
+    }
+    games
+}
+
+/// Adds games from `%PROGRAMDATA%\Epic\EpicOnlineServicesShared\InstallHelper\InstalledItems`,
+/// for folders the manifests don't cover (some 2026 installs have no `Data\Manifests` at all).
+#[cfg(target_os = "windows")]
+fn load_installed_items(games: &mut Vec<Game>, catalog: &HashMap<String, EpicCatalogEntry>) {
+    let program_data = std::env::var("PROGRAMDATA").unwrap_or_else(|_| r"C:\ProgramData".to_string());
+    let dir = PathBuf::from(program_data).join(r"Epic\EpicOnlineServicesShared\InstallHelper\InstalledItems");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
+    let records: Vec<EgiRecord> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("egi"))
+        .filter_map(|p| fs::read(p).ok())
+        .filter_map(|raw| serde_json::from_slice::<EgiFile>(&raw).ok())
+        .map(|f| f.v4)
+        .collect();
+    let known = install_dirs(games);
+    games.extend(
+        parse_installed_items(records, catalog)
+            .into_iter()
+            .filter(|g| Path::new(g.install_dir.as_deref().unwrap_or("")).exists())
+            .filter(|g| !known.contains(&norm_dir(g.install_dir.as_deref().unwrap_or("")))),
+    );
+}
+
+/// Data dir of the new Epic Games Launcher ("eglv2"): the Linux AppImage and
+/// the 2026 Windows preview keep the same install log there. On Windows it no
+/// longer writes `Data\Manifests`, so its games were invisible before.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub fn native_linux_dir() -> Option<PathBuf> {
-    let dir = crate::platform::xdg_data_home()?.join("com.epicgames.eglv2");
+    #[cfg(target_os = "windows")]
+    let root = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+    #[cfg(target_os = "linux")]
+    let root = crate::platform::xdg_data_home()?;
+    let dir = root.join("com.epicgames.eglv2");
     dir.join("installations.jsonl").is_file().then_some(dir)
 }
 
-/// Games installed by the native Linux launcher. `installations.jsonl` is an
+/// Games installed by the new Epic launcher. `installations.jsonl` is an
 /// append-only log: the last record per installation wins.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn scan_native_linux_games() -> Vec<Game> {
     let Some(dir) = native_linux_dir() else {
         return Vec::new();
@@ -1253,6 +1402,45 @@ pub fn get_legendary_game_details(appid: &str) -> Option<GameDetails> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_items_give_one_game_per_folder() {
+        let rec = |id: &str, dir: &str, sandbox: &str, artifact: &str, exe: &str, size: u64| EgiRecord {
+            installation_id: id.to_string(),
+            state: "Installed".to_string(),
+            dir: dir.to_string(),
+            sandbox_id: sandbox.to_string(),
+            item_id: format!("item_{artifact}"),
+            artifact_id: artifact.to_string(),
+            manifest_data: EgiManifestData { launch_exe: exe.to_string(), build_size: size },
+        };
+        let records = vec![
+            // Content pack first, without a program: the game must still win.
+            rec("9E523F331DFE6BD4421F5F0B900ACAB9", r"D:\Games\Fortnite", "fn", "94bc5ec1", "", 8),
+            rec("1E523F331DFE6BD4421F5F0B900ACAB1", r"D:\Games\Fortnite", "fn", "Fortnite", r"FortniteGame\Binaries\Win64\FortniteLauncher.exe", 90),
+            rec("250AC32F473F5C26550F64AC38487838", r"D:\UE_5.7", "ue", "UE_5.7", "", 50),
+            rec("EpicOnlineServices", r"C:\EOS", "eos", "eos", "x.exe", 1),
+        ];
+        let mut catalog = HashMap::new();
+        catalog.insert("item_Fortnite".to_string(), EpicCatalogEntry { title: "Fortnite".to_string(), ..Default::default() });
+        let games = parse_installed_items(records, &catalog);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].id, "epic_Fortnite");
+        assert_eq!(games[0].name, "Fortnite");
+        assert_eq!(games[0].appid.as_deref(), Some("fn:item_Fortnite:Fortnite"));
+        assert_eq!(games[0].size_on_disk, 98);
+        assert!(games[0].exe_path.as_deref().unwrap().ends_with("FortniteLauncher.exe"));
+    }
+
+    /// Prints this machine's Epic library: `cargo test epic_local_scan -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn epic_local_scan() {
+        println!("data path: {:?}", detect_epic_data_path());
+        for g in scan_epic_games() {
+            println!("{} | {} | exe {:?} | dir {:?}", g.id, g.name, g.exe_path, g.install_dir);
+        }
+    }
 
     #[test]
     fn test_parse_legendary_installed_and_build_games() {

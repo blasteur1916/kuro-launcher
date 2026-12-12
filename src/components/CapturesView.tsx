@@ -4,13 +4,13 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   Bookmark,
-  ChevronDown,
   Copy,
   FolderOpen,
-  Gamepad2,
+  Link2,
   Loader2,
   Pin,
   Play,
+  Scissors,
   Send,
   SlidersHorizontal,
   Trash2,
@@ -43,12 +43,15 @@ interface CapturesViewProps {
   onSendToDiscord: (path: string) => Promise<void>;
   onTakeScreenshot: () => Promise<void>;
   onDeleteCapture: (path: string) => Promise<void>;
+  /** Saves the [start, end] part of a clip as a new clip. */
+  onTrimClip?: (path: string, startSec: number, endSec: number) => Promise<void>;
+  /** Uploads a clip and copies a share link; resolves to the link. */
+  onShareLink?: (path: string) => Promise<string | null>;
   onOpenFolder: () => Promise<void>;
   onOpenCaptureSettings: () => void;
   onClose: () => void;
 }
 
-const CALM: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 function formatCaptureTime(unixSec: number, locale: string): string {
   if (!unixSec) return "";
@@ -125,7 +128,6 @@ export function CapturesView({
   togglingReplay,
   savingClip,
   takingScreen,
-  hasFriendsDock,
   hasDiscordWebhook,
   onToggleReplay,
   onSaveClip,
@@ -135,9 +137,10 @@ export function CapturesView({
   onSendToDiscord,
   onTakeScreenshot,
   onDeleteCapture,
+  onTrimClip,
+  onShareLink,
   onOpenFolder,
   onOpenCaptureSettings,
-  onClose,
 }: CapturesViewProps) {
   useEffect(() => {
     dlog("mount", "CapturesView mounted");
@@ -149,6 +152,14 @@ export function CapturesView({
   const [gameFilter, setGameFilter] = useState<string>("ALL");
   const [previewItem, setPreviewItem] = useState<CaptureItem | null>(null);
   const [sendingPath, setSendingPath] = useState<string | null>(null);
+  const [trimMode, setTrimMode] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [sharedLink, setSharedLink] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTrimMode(false);
+    setSharedLink(null);
+  }, [previewItem?.path]);
 
   const handleSendDiscordClick = async (path: string) => {
     setSendingPath(path);
@@ -222,12 +233,18 @@ export function CapturesView({
     { id: "pinned", label: pick("Épinglés", "Pinned", "Fijados", "Angeheftet", "Przypięte"), count: captures.filter((c) => c.pinned).length },
     { id: "screenshot", label: pick("Screens", "Shots", "Capturas", "Shots", "Zrzuty"), count: captures.filter((c) => c.kind === "screenshot").length },
   ];
-  const filterIdx = filters.findIndex((f) => f.id === filter);
 
   const encoder = friendlyEncoder(replayStatus.encoder || "");
 
-  const iconBtn =
-    "w-9 h-9 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 transition";
+
+  const chip = (active: boolean) =>
+    `h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition shrink-0 ${
+      active ? "bg-white text-zinc-950" : "bg-black/50 text-white/70 hover:text-white hover:bg-black/70"
+    }`;
+  const totalSize = captures.reduce((s, c) => s + c.size_bytes, 0);
+  const bufferPct = replayStatus.replay_duration > 0
+    ? Math.min(100, ((replayStatus.buffered_secs ?? 0) / replayStatus.replay_duration) * 100)
+    : 0;
 
   return (
     <motion.section
@@ -236,85 +253,65 @@ export function CapturesView({
       initial="hidden"
       animate={previewItem ? "preview" : "shown"}
       exit="leave"
-      className={`fixed inset-0 z-20 flex flex-col bg-zinc-950/96 pl-28 pt-[74px] pb-8 overflow-hidden ${
+      className={`fixed inset-0 z-20 flex flex-col bg-zinc-950 pt-[84px] overflow-hidden ${
         previewItem ? "pointer-events-none" : ""
-      } ${hasFriendsDock ? "pr-28" : "pr-10"}`}
+      }`}
     >
-      <div className="max-w-7xl mx-auto w-full flex flex-col flex-1 min-h-0 gap-5">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-baseline gap-3">
-            <h2 className="text-xl font-semibold text-white tracking-tight">
-              {pick("Captures", "Captures", "Capturas", "Aufnahmen", "Nagrania")}
+      <div className="relative flex flex-col flex-1 min-h-0">
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-[4vw] pb-10">
+          {/* Page title */}
+          <div className="pt-[4vh] pb-6">
+            <h2 className="text-[2.6rem] font-extrabold leading-none tracking-tight text-white">
+              {pick("Clips", "Clips", "Clips", "Clips", "Klipy")}
             </h2>
-            {captures.length > 0 && (
-              <span className="text-xs text-white/40 tabular-nums">
-                {captures.length} · {formatSize(captures.reduce((s, c) => s + c.size_bytes, 0))}
-              </span>
-            )}
+            <p className="mt-2 text-sm text-white/45 tabular-nums">
+              {captures.length} {pick("captures", "captures", "capturas", "Aufnahmen", "nagrań")} · {formatSize(totalSize)}
+            </p>
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={onOpenCaptureSettings}
-              title={pick("Paramètres de capture", "Capture settings", "Ajustes de captura", "Aufnahme-Einstellungen", "Ustawienia nagrywania")}
-              className={iconBtn}
-            >
-              <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} />
-            </button>
-            <button
-              onClick={() => void onOpenFolder()}
-              title={pick("Ouvrir le dossier", "Open folder", "Abrir carpeta", "Ordner öffnen", "Otwórz folder")}
-              className={iconBtn}
-            >
-              <FolderOpen className="w-4 h-4" strokeWidth={1.75} />
-            </button>
-            <button
-              onClick={onClose}
-              title={pick("Fermer (Échap)", "Close (Esc)", "Cerrar (Esc)", "Schließen (Esc)", "Zamknij (Esc)")}
-              className={iconBtn}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
 
-        {/* Replay */}
-        {platform?.replay_capture && (
-          <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={replayStatus.active}
-                  disabled={togglingReplay || !replayStatus.ffmpeg_available}
-                  onClick={() => void onToggleReplay()}
-                  title={pick("Activer / désactiver le replay", "Turn replay on / off", "Activar / desactivar replay", "Replay ein / aus", "Włącz / wyłącz replay")}
-                  className={`relative inline-flex h-6 w-10 flex-none items-center rounded-full p-[2px] transition-colors duration-300 disabled:opacity-40 ${
-                    replayStatus.active ? "bg-white" : "bg-white/20"
-                  }`}
-                >
-                  <motion.span
-                    aria-hidden="true"
-                    className={`block h-5 w-5 rounded-full shadow-sm ${replayStatus.active ? "bg-zinc-950" : "bg-white"}`}
-                    initial={false}
-                    animate={{ x: replayStatus.active ? 16 : 0 }}
-                    transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          {/* Replay is always on: the bar only shows up when it stopped */}
+          {platform?.replay_capture && !replayStatus.active && (
+            <div className="rounded-2xl bg-zinc-900 px-6 py-5 flex flex-wrap items-center gap-x-8 gap-y-4">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="relative w-11 h-11 shrink-0">
+                  <svg viewBox="0 0 44 44" className="w-11 h-11 -rotate-90">
+                    <circle cx="22" cy="22" r="19" fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="3" />
+                    {replayStatus.active && (
+                      <circle
+                        cx="22"
+                        cy="22"
+                        r="19"
+                        fill="none"
+                        stroke="white"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeDasharray={`${(bufferPct / 100) * 119.4} 119.4`}
+                        className="transition-[stroke-dasharray] duration-700"
+                      />
+                    )}
+                  </svg>
+                  <span
+                    className={`absolute inset-0 m-auto w-2.5 h-2.5 rounded-full ${
+                      replayStatus.active ? "bg-red-500 animate-pulse" : "bg-white/25"
+                    }`}
                   />
-                </button>
+                </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-white">
+                  <div className="text-[15px] font-semibold text-white">
                     {replayStatus.active
                       ? pick(
-                          `Replay · ${replayStatus.buffered_secs ?? 0} / ${replayStatus.replay_duration} s`,
-                          `Replay · ${replayStatus.buffered_secs ?? 0} / ${replayStatus.replay_duration}s`
+                          `Replay actif · ${replayStatus.buffered_secs ?? 0} / ${replayStatus.replay_duration} s`,
+                          `Replay on · ${replayStatus.buffered_secs ?? 0} / ${replayStatus.replay_duration} s`,
+                          `Replay activo · ${replayStatus.buffered_secs ?? 0} / ${replayStatus.replay_duration} s`,
+                          `Replay aktiv · ${replayStatus.buffered_secs ?? 0} / ${replayStatus.replay_duration} s`,
+                          `Replay włączony · ${replayStatus.buffered_secs ?? 0} / ${replayStatus.replay_duration} s`
                         )
                       : pick("Replay désactivé", "Replay off", "Replay desactivado", "Replay aus", "Replay wyłączony")}
                   </div>
-                  <div className="text-xs text-white/45 truncate mt-0.5">
+                  <div className="mt-0.5 text-xs text-white/45 truncate">
                     {replayStatus.active
                       ? [
-                          `${encoder.name}${encoder.direct ? ` (${pick("GPU direct", "GPU direct", "GPU directo", "GPU direkt", "GPU direct")})` : ""}`,
+                          `${encoder.name}${encoder.direct ? ` · ${pick("GPU direct", "GPU direct", "GPU directo", "GPU direkt", "GPU direct")}` : ""}`,
                           `${replayStatus.fps} fps`,
                           replayStatus.audio_active
                             ? pick("son du jeu", "game audio", "audio del juego", "Spielaudio", "dźwięk gry")
@@ -326,23 +323,28 @@ export function CapturesView({
                           .join(" · ")
                       : replayStatus.ffmpeg_available
                         ? pick(
-                            `Garde en mémoire les ${replayStatus.replay_duration} dernières secondes pour les clipper à tout moment.`,
-                            `Keeps the last ${replayStatus.replay_duration} seconds ready to clip at any time.`,
-                            `Guarda los últimos ${replayStatus.replay_duration} segundos para clipearlos cuando quieras.`,
-                            `Hält die letzten ${replayStatus.replay_duration} Sekunden zum Clippen bereit.`,
-                            `Trzyma ostatnie ${replayStatus.replay_duration} s gotowe do zapisania.`
+                            `Garde les ${replayStatus.replay_duration} dernières secondes prêtes à clipper.`,
+                            `Keeps the last ${replayStatus.replay_duration} seconds ready to clip.`,
+                            `Guarda los últimos ${replayStatus.replay_duration} segundos listos.`,
+                            `Hält die letzten ${replayStatus.replay_duration} Sekunden bereit.`,
+                            `Trzyma ostatnie ${replayStatus.replay_duration} s gotowe.`
                           )
                         : pick("FFmpeg est requis pour le replay.", "FFmpeg is required for replay.", "Se requiere FFmpeg.", "FFmpeg wird benötigt.", "Wymagany jest FFmpeg.")}
                   </div>
+                  {replayStatus.last_error && (
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-white/55">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{replayStatus.last_error}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="ml-auto flex flex-wrap items-center gap-2">
                 {replayStatus.active && (
                   <button
                     onClick={() => void onAddBookmark()}
-                    title={pick("Poser un marqueur", "Place a bookmark", "Colocar marcador", "Markierung setzen", "Dodaj znacznik")}
-                    className="inline-flex items-center gap-2 h-8 px-3 rounded-full text-xs font-medium text-white/75 hover:text-white hover:bg-white/[0.08] transition"
+                    className="h-9 px-3.5 rounded-full text-sm font-medium text-white/70 hover:text-white hover:bg-white/[0.07] inline-flex items-center gap-2 transition"
                   >
                     {pick("Marqueur", "Bookmark", "Marcador", "Marker", "Znacznik")}
                     {replayStatus.bookmark_hotkey && <Kbd>{replayStatus.bookmark_hotkey}</Kbd>}
@@ -352,92 +354,72 @@ export function CapturesView({
                   <button
                     onClick={() => void onTakeScreenshot()}
                     disabled={takingScreen}
-                    className="inline-flex items-center gap-2 h-8 px-3 rounded-full text-xs font-medium text-white/75 hover:text-white hover:bg-white/[0.08] transition disabled:opacity-40"
+                    className="h-9 px-3.5 rounded-full text-sm font-medium text-white/70 hover:text-white hover:bg-white/[0.07] inline-flex items-center gap-2 transition disabled:opacity-40"
                   >
                     {pick("Screenshot", "Screenshot", "Captura", "Screenshot", "Zrzut")}
                     {replayStatus.screenshot_hotkey && <Kbd>{replayStatus.screenshot_hotkey}</Kbd>}
                   </button>
                 )}
-                <button
-                  onClick={() => void onSaveClip()}
-                  disabled={!replayStatus.active || savingClip}
-                  title={replayStatus.active ? undefined : pick("Activez d'abord le Replay", "Enable Replay first", "Activa primero el Replay", "Aktiviere zuerst Replay", "Najpierw włącz Replay")}
-                  className="inline-flex items-center gap-2 h-8 px-4 rounded-full bg-white text-zinc-950 font-semibold text-xs hover:bg-zinc-200 transition disabled:opacity-30"
-                >
-                  {savingClip ? pick("Export…", "Saving…", "Guardando…", "Speichern…", "Zapisywanie…") : "Clip"}
-                  {replayStatus.clip_hotkey && <Kbd dark>{replayStatus.clip_hotkey}</Kbd>}
-                </button>
+                {!replayStatus.active && (
+                  <button
+                    type="button"
+                    disabled={togglingReplay || !replayStatus.ffmpeg_available}
+                    onClick={() => void onToggleReplay()}
+                    className="h-9 px-4 rounded-full bg-white text-zinc-950 text-sm font-semibold hover:bg-zinc-200 transition disabled:opacity-40"
+                  >
+                    {pick("Relancer", "Restart", "Reiniciar", "Neu starten", "Uruchom ponownie")}
+                  </button>
+                )}
+                {replayStatus.active && (
+                  <button
+                    onClick={() => void onSaveClip()}
+                    disabled={savingClip}
+                    className="h-9 px-5 rounded-full bg-white text-zinc-950 inline-flex items-center gap-2 text-sm font-bold hover:bg-zinc-200 transition disabled:opacity-40"
+                  >
+                    {savingClip ? pick("Export…", "Saving…", "Guardando…", "Speichern…", "Zapisywanie…") : "Clip"}
+                    {replayStatus.clip_hotkey && <Kbd dark>{replayStatus.clip_hotkey}</Kbd>}
+                  </button>
+                )}
               </div>
             </div>
-
-            {replayStatus.last_error && (
-              <div className="mt-3 flex items-center gap-2 text-xs text-white/60">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{replayStatus.last_error}</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative inline-grid auto-cols-fr grid-flow-col rounded-full bg-white/[0.06] p-[3px]">
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-[3px] left-[3px]"
-              style={{ width: `calc((100% - 6px) / ${filters.length})` }}
-            >
-              <motion.span
-                className="block h-full rounded-full bg-white shadow-sm"
-                initial={false}
-                animate={{ x: `${filterIdx * 100}%` }}
-                transition={{ duration: 0.35, ease: CALM }}
-              />
-            </span>
-            {filters.map((f) => {
-              const active = filter === f.id;
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setFilter(f.id)}
-                  className={`relative z-[1] h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
-                    active ? "text-zinc-950" : "text-white/60 hover:text-white"
-                  }`}
-                >
-                  {f.label}
-                  <span className={`ml-1.5 tabular-nums ${active ? "text-zinc-950/50" : "text-white/35"}`}>{f.count}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {gameNames.length > 1 && (
-            <label className="relative inline-flex items-center">
-              <Gamepad2 className="absolute left-3 w-3.5 h-3.5 text-white/45 pointer-events-none" />
-              <select
-                value={gameFilter}
-                onChange={(e) => setGameFilter(e.target.value)}
-                className="appearance-none h-9 pl-8 pr-8 rounded-full bg-white/[0.06] hover:bg-white/[0.1] text-xs font-medium text-white/85 focus:outline-none cursor-pointer transition"
-              >
-                <option value="ALL" className="bg-zinc-900">
-                  {pick("Tous les jeux", "All games", "Todos los juegos", "Alle Spiele", "Wszystkie gry")}
-                </option>
-                {gameNames.map((g) => (
-                  <option key={g} value={g} className="bg-zinc-900">
-                    {g}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="absolute right-3 w-3.5 h-3.5 text-white/45 pointer-events-none" />
-            </label>
           )}
-        </div>
 
-        {/* Gallery */}
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-1 -mt-1">
+          {/* Filters as one row of chips */}
+          <div className="pt-6 pb-3 flex items-start gap-3">
+            <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
+              {filters.map((f) => (
+                <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)} className={chip(filter === f.id)}>
+                  {f.label}
+                  <span className="ml-1.5 tabular-nums opacity-50">{f.count}</span>
+                </button>
+              ))}
+              {gameNames.length > 1 && <span className="w-px h-5 bg-white/15 mx-1.5 shrink-0" />}
+              {gameNames.length > 1 &&
+                gameNames.map((g) => (
+                  <button key={g} type="button" onClick={() => setGameFilter(gameFilter === g ? "ALL" : g)} className={chip(gameFilter === g)}>
+                    {g}
+                  </button>
+                ))}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={onOpenCaptureSettings}
+                title={pick("Paramètres de capture", "Capture settings", "Ajustes de captura", "Aufnahme-Einstellungen", "Ustawienia nagrywania")}
+                className="w-9 h-9 rounded-full bg-black/50 text-white/60 hover:text-white flex items-center justify-center transition"
+              >
+                <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+              <button
+                onClick={() => void onOpenFolder()}
+                title={pick("Ouvrir le dossier", "Open folder", "Abrir carpeta", "Ordner öffnen", "Otwórz folder")}
+                className="w-9 h-9 rounded-full bg-black/50 text-white/60 hover:text-white flex items-center justify-center transition"
+              >
+                <FolderOpen className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-4">
           {filtered.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center gap-3">
               <div className="w-14 h-14 rounded-2xl bg-white/[0.05] flex items-center justify-center">
@@ -459,9 +441,9 @@ export function CapturesView({
             <div className="flex flex-col gap-7 pb-4">
               {groups.map((group) => (
                 <section key={group.key}>
-                  <h3 className="mb-3 text-xs font-semibold text-white/50 first-letter:uppercase">
+                  <h3 className="mb-3 text-base font-semibold text-white/85 first-letter:uppercase">
                     {group.label}
-                    <span className="ml-2 font-normal text-white/30">{group.items.length}</span>
+                    <span className="ml-2 text-sm font-medium text-white/35 tabular-nums">{group.items.length}</span>
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-6">
                     {group.items.map((item) => (
@@ -483,6 +465,7 @@ export function CapturesView({
               ))}
             </div>
           )}
+          </div>
         </div>
       </div>
 
@@ -497,7 +480,7 @@ export function CapturesView({
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.16 }}
                 onClick={() => setPreviewItem(null)}
-                className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-3xl flex items-center justify-center p-6 text-white select-none"
+                className="fixed inset-0 z-[100] bg-black/75 flex items-center justify-center p-6 text-white select-none"
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
@@ -514,6 +497,42 @@ export function CapturesView({
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    {sharedLink && (
+                      <span className="hidden md:inline text-[11px] text-white/55 truncate max-w-[220px]" title={sharedLink}>
+                        {pick("Lien copié", "Link copied", "Enlace copiado", "Link kopiert", "Link skopiowany")} · {sharedLink.replace(/^https?:\/\//, "")}
+                      </span>
+                    )}
+                    {previewItem.kind !== "screenshot" && onTrimClip && (
+                      <button
+                        type="button"
+                        onClick={() => setTrimMode((t) => !t)}
+                        title={pick("Découper le clip", "Trim the clip", "Recortar el clip", "Clip zuschneiden", "Przytnij klip")}
+                        className={`h-10 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium transition ${
+                          trimMode ? "bg-white text-zinc-950" : "bg-white/[0.08] hover:bg-white/[0.16] text-white/85 hover:text-white"
+                        }`}
+                      >
+                        <Scissors className="w-4 h-4" strokeWidth={1.85} />
+                        {pick("Découper", "Trim", "Recortar", "Schneiden", "Przytnij")}
+                      </button>
+                    )}
+                    {onShareLink && (
+                      <button
+                        type="button"
+                        disabled={sharing}
+                        onClick={async () => {
+                          setSharing(true);
+                          try {
+                            setSharedLink(await onShareLink(previewItem.path));
+                          } finally {
+                            setSharing(false);
+                          }
+                        }}
+                        title={pick("Créer un lien de partage (copié)", "Create a share link (copied)", "Crear un enlace (copiado)", "Freigabelink erstellen (kopiert)", "Utwórz link (skopiowany)")}
+                        className="w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/85 hover:text-white transition disabled:opacity-50"
+                      >
+                        {sharing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" strokeWidth={1.85} />}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void onCopyCapture(previewItem.path)}
@@ -570,7 +589,17 @@ export function CapturesView({
                     <CustomVideoPlayer
                       src={resolveImageSrc(previewItem.path)}
                       markers={previewItem.markers}
-                      loop
+                      loop={false}
+                      trimMode={trimMode}
+                      onTrimModeChange={setTrimMode}
+                      onTrimClip={
+                        onTrimClip
+                          ? async (start, end) => {
+                              await onTrimClip(previewItem.path, start, end);
+                              setTrimMode(false);
+                            }
+                          : undefined
+                      }
                     />
                   )}
                 </div>
@@ -623,16 +652,16 @@ function CaptureCard({
         {/* Type badge */}
         <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
           {item.auto_captured ? (
-            <span className="px-2 py-1 rounded-md bg-black/60 backdrop-blur-md text-[10px] font-semibold text-white">
+            <span className="px-2 py-1 rounded-md bg-black/60 text-[10px] font-semibold text-white">
               {item.trigger_label || "Auto"}
             </span>
           ) : (
-            <span className="px-2 py-1 rounded-md bg-black/60 backdrop-blur-md text-[10px] font-medium text-white/75">
+            <span className="px-2 py-1 rounded-md bg-black/60 text-[10px] font-medium text-white/75">
               {isShot ? pick("Screen", "Shot", "Captura", "Shot", "Zrzut") : "Clip"}
             </span>
           )}
           {item.pinned && (
-            <span className="w-6 h-6 rounded-md bg-black/60 backdrop-blur-md flex items-center justify-center text-white">
+            <span className="w-6 h-6 rounded-md bg-black/60 flex items-center justify-center text-white">
               <Pin className="w-3 h-3" strokeWidth={2} />
             </span>
           )}
@@ -647,14 +676,14 @@ function CaptureCard({
         )}
 
         {item.markers && item.markers.length > 0 && (
-          <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-[10px] font-medium text-white/85">
+          <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 text-[10px] font-medium text-white/85">
             <Bookmark className="w-2.5 h-2.5" />
             {item.markers.length}
           </span>
         )}
 
         {/* Hover actions */}
-        <div className="absolute bottom-2 right-2 flex items-center gap-0.5 p-0.5 rounded-full bg-black/60 backdrop-blur-md opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition">
+        <div className="absolute bottom-2 right-2 flex items-center gap-0.5 p-0.5 rounded-full bg-black/60 opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition">
           <button
             onClick={stop(onTogglePin)}
             title={item.pinned ? pick("Désépingler", "Unpin", "Desfijar", "Lösen", "Odepnij") : pick("Épingler (jamais supprimé auto)", "Pin (never auto-deleted)", "Fijar (nunca se borra)", "Anheften (nie auto-gelöscht)", "Przypnij (nigdy nie usuwany)")}

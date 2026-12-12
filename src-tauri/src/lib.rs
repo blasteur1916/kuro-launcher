@@ -1,9 +1,13 @@
+mod bench;
 mod capture;
 mod commands;
 mod diagnostics;
 mod discord_rpc;
 mod epic_local;
+mod game_scan;
 mod gamepad;
+#[macro_use]
+mod i18n;
 #[cfg(target_os = "linux")]
 mod heroic_local;
 mod launchers_local;
@@ -16,6 +20,9 @@ mod plugins;
 mod proc_scan;
 mod steam_api;
 mod steam_local;
+mod steam_stats;
+mod steam_accounts;
+mod protect;
 mod storage;
 mod thumbs;
 mod valorant;
@@ -58,10 +65,12 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let settings = storage::load_settings(&handle);
+            i18n::set_language(&settings.language);
             let _ = capture::sync_global_shortcuts(&handle, &settings.capture);
             gamepad::apply_settings(settings.gamepad_enabled, settings.gamepad_home_shortcut);
             gamepad::start_gamepad_thread(handle.clone());
-            if settings.capture.auto_start_replay {
+            // Replay is always on: clips must never miss a moment.
+            {
                 let bg = handle.clone();
                 std::thread::spawn(move || {
                     let _ = capture::start_replay_buffer(&bg);
@@ -71,6 +80,25 @@ pub fn run() {
                 discord_rpc::sync_discord_presence(true, discord_rpc::DEFAULT_DISCORD_CLIENT_ID, None);
             });
             std::thread::spawn(optimizer::repair_gpu_preferences_once);
+            tauri::async_runtime::spawn(commands::backfill_custom_game_metadata(handle.clone()));
+            {
+                let h = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    if launchers_local::prefetch_hoyo_art().await {
+                        let _ = tauri::Emitter::emit(&h, "library-changed", ());
+                    }
+                });
+            }
+            {
+                // Games outside the launchers, found in the background after startup.
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(8));
+                    platform::lower_current_thread_priority();
+                    let found = commands::scan_pc_games_now(&h);
+                    let _ = tauri::Emitter::emit(&h, "pc-games-found", found.len());
+                });
+            }
             let rt_app = handle.clone();
             optimizer::start_realtime_boost_daemon(rt_app);
             watcher::start_background_watcher(handle);
@@ -146,6 +174,14 @@ pub fn run() {
             check_for_update,
             download_and_install_update,
             open_release_page,
+            i18n::set_ui_language,
+            commands::get_achievement_overview,
+            commands::save_collections,
+            commands::set_streamable_account,
+            commands::get_pc_games,
+            commands::get_steam_accounts,
+            commands::run_fps_benchmark,
+            commands::switch_steam_account,
             get_uninstalled_steam_games,
             install_steam_game,
         ])

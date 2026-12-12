@@ -925,9 +925,87 @@ pub async fn fetch_owned_steam_games(
     out
 }
 
+
+/// Letters and digits only, lowercase, "the" and edition words dropped: how
+/// two titles are compared.
+fn title_key(name: &str) -> String {
+    let lower = name.to_ascii_lowercase().replace('&', " and ");
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| {
+            !w.is_empty()
+                && !matches!(
+                    *w,
+                    "the" | "edition" | "goty" | "definitive" | "remastered" | "deluxe" | "complete" | "tm" | "r"
+                )
+        })
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+/// The Steam app a store search result names, only when its title really is
+/// the game's (a loose match would give a local game another game's artwork).
+pub fn pick_store_match(query: &str, items: &[(String, String)]) -> Option<String> {
+    let want = title_key(query);
+    if want.len() < 3 {
+        return None;
+    }
+    items
+        .iter()
+        .find(|(_, name)| title_key(name) == want)
+        .map(|(id, _)| id.clone())
+}
+
+/// Steam store id for a game name, through the public store search (no key).
+pub async fn search_steam_appid(name: &str) -> Option<String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .build()
+        .ok()?;
+    let json: serde_json::Value = client
+        .get("https://store.steampowered.com/api/storesearch/")
+        .query(&[("term", name), ("l", "english"), ("cc", "US")])
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let items: Vec<(String, String)> = json
+        .get("items")?
+        .as_array()?
+        .iter()
+        .filter(|i| i.get("type").and_then(|t| t.as_str()) == Some("app"))
+        .filter_map(|i| {
+            Some((
+                i.get("id")?.as_u64()?.to_string(),
+                i.get("name")?.as_str()?.to_string(),
+            ))
+        })
+        .collect();
+    pick_store_match(name, &items)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_match_is_strict() {
+        let items = vec![
+            ("367520".to_string(), "Hollow Knight".to_string()),
+            ("1030300".to_string(), "Hollow Knight: Silksong".to_string()),
+        ];
+        assert_eq!(pick_store_match("hollow knight", &items).as_deref(), Some("367520"));
+        assert_eq!(pick_store_match("Hollow Knight Silksong", &items).as_deref(), Some("1030300"));
+        // A different game that merely shares words is not taken.
+        assert_eq!(pick_store_match("Hollow", &items), None);
+        assert_eq!(pick_store_match("The Witcher 3", &[("292030".into(), "The Witcher® 3: Wild Hunt".into())]), None);
+        assert_eq!(
+            pick_store_match("Batman Arkham Knight", &[("208650".into(), "Batman™: Arkham Knight".into())]).as_deref(),
+            Some("208650")
+        );
+    }
 
     #[test]
     fn test_extract_xml_tag_cdata_and_plain() {

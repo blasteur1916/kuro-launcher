@@ -360,6 +360,7 @@ fn emit_auto_clip(
     game_name: String,
     trigger_label: String,
     delay_ms: u64,
+    until: Option<SystemTime>,
 ) {
     let app_clone = app.clone();
     std::thread::spawn(move || {
@@ -372,6 +373,7 @@ fn emit_auto_clip(
             Some(game_name.clone()),
             true,
             Some(trigger_label.clone()),
+            until,
         ) {
             Ok(item) => {
                 overlay::show_overlay_notification(
@@ -391,7 +393,7 @@ fn emit_auto_clip(
                 );
             }
             Err(err) => {
-                record_engine_event(format!("Auto-clip ignoré : {err}"));
+                record_engine_event(crate::tr!("Auto-clip ignoré : {err}", "Auto-clip skipped: {err}"));
             }
         }
     });
@@ -406,6 +408,8 @@ struct PendingAutoClip {
     min_priority: u32,
     first_at: Instant,
     due_at: Instant,
+    /// When the action happened and how long to keep after it: the clip ends there.
+    clip_end: SystemTime,
 }
 
 static PENDING_AUTO_CLIP: Mutex<Option<PendingAutoClip>> = Mutex::new(None);
@@ -428,12 +432,15 @@ fn request_auto_clip(
     priority: u32,
     min_priority: u32,
     post_roll: Duration,
+    event_at: SystemTime,
 ) {
     let now = Instant::now();
+    let clip_end = event_at + post_roll.max(Duration::from_secs(3));
     let mut slot = PENDING_AUTO_CLIP.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = slot.as_mut() {
         if p.game == game {
             extend_pending_clip(p, now, label, priority, min_priority, post_roll);
+            p.clip_end = p.clip_end.max(clip_end);
         }
         return;
     }
@@ -444,6 +451,7 @@ fn request_auto_clip(
         min_priority,
         first_at: now,
         due_at: now + post_roll,
+        clip_end,
     });
     drop(slot);
 
@@ -457,11 +465,21 @@ fn request_auto_clip(
         }
         let Some(p) = slot.take() else { return };
         drop(slot);
-        if p.priority >= p.min_priority
+        // Detected too late (slow OCR): the action has left the buffer, and a
+        // clip of whatever came after would look random.
+        let window = Duration::from_secs(load_settings(&app).capture.replay_duration.max(10) as u64);
+        let too_late = p.clip_end.elapsed().map(|age| age + Duration::from_secs(4) > window).unwrap_or(false);
+        if too_late {
+            record_engine_event(crate::tr!(
+                "Auto-clip ignoré : action détectée trop tard ({})",
+                "Auto-clip skipped: action detected too late ({})",
+                p.label
+            ));
+        } else if p.priority >= p.min_priority
             && get_replay_status(&app).active
             && try_claim_cooldown(&cooldown_guard, cooldown_secs)
         {
-            emit_auto_clip(&app, p.game, p.label, 0);
+            emit_auto_clip(&app, p.game, p.label, 0, Some(p.clip_end));
         }
         return;
     });
@@ -571,6 +589,7 @@ fn start_cs2_gsi_listener(app: AppHandle, cooldown_guard: CooldownGuard) {
                         round_kills as u32,
                         2,
                         Duration::from_millis(4000),
+                        SystemTime::now(),
                     );
                 }
             }
@@ -676,6 +695,7 @@ fn start_dota2_gsi_listener(app: AppHandle, cooldown_guard: CooldownGuard) {
                             trigger.1,
                             2,
                             Duration::from_millis(4000),
+                            SystemTime::now(),
                         );
                     }
                 }
@@ -690,11 +710,11 @@ pub fn install_cs2_gsi_config() -> Result<String, String> {
         .into_iter()
         .find(|g| g.id == "730")
         .and_then(|g| g.install_dir)
-        .ok_or_else(|| "Counter-Strike 2 (AppID 730) non détecté localement".to_string())?;
+        .ok_or_else(|| crate::tr!("Counter-Strike 2 (AppID 730) non détecté localement", "Counter-Strike 2 (AppID 730) is not installed"))?;
 
     let cfg_dir = PathBuf::from(&cs2_dir).join("game").join("csgo").join("cfg");
     if !cfg_dir.exists() {
-        return Err("Dossier game/csgo/cfg introuvable pour CS2".to_string());
+        return Err(crate::tr!("Dossier game/csgo/cfg introuvable pour CS2", "CS2's game/csgo/cfg folder was not found"));
     }
 
     let cfg_path = cfg_dir.join("gamestate_integration_steamlauncher.cfg");
@@ -716,7 +736,7 @@ pub fn install_cs2_gsi_config() -> Result<String, String> {
 }
 "#;
     fs::write(&cfg_path, content)
-        .map_err(|e| format!("Impossible d'écrire la config GSI: {e}"))?;
+        .map_err(|e| crate::tr!("Impossible d'écrire la config GSI: {e}", "Couldn't write the GSI config: {e}"))?;
     Ok(cfg_path.to_string_lossy().to_string())
 }
 
@@ -725,7 +745,7 @@ pub fn install_dota2_gsi_config() -> Result<String, String> {
         .into_iter()
         .find(|g| g.id == "570")
         .and_then(|g| g.install_dir)
-        .ok_or_else(|| "Dota 2 (AppID 570) non détecté localement".to_string())?;
+        .ok_or_else(|| crate::tr!("Dota 2 (AppID 570) non détecté localement", "Dota 2 (AppID 570) is not installed"))?;
 
     let cfg_dir = PathBuf::from(&dota_dir)
         .join("game")
@@ -733,7 +753,7 @@ pub fn install_dota2_gsi_config() -> Result<String, String> {
         .join("cfg")
         .join("gamestate_integration");
     fs::create_dir_all(&cfg_dir)
-        .map_err(|e| format!("Impossible de créer le dossier gamestate_integration: {e}"))?;
+        .map_err(|e| crate::tr!("Impossible de créer le dossier gamestate_integration: {e}", "Couldn't create the gamestate_integration folder: {e}"))?;
 
     let cfg_path = cfg_dir.join("gamestate_integration_steamlauncher.cfg");
     let content = r#""SteamLauncher Dota 2 Auto-Clip"
@@ -752,7 +772,7 @@ pub fn install_dota2_gsi_config() -> Result<String, String> {
 }
 "#;
     fs::write(&cfg_path, content)
-        .map_err(|e| format!("Impossible d'écrire la config GSI Dota 2: {e}"))?;
+        .map_err(|e| crate::tr!("Impossible d'écrire la config GSI Dota 2: {e}", "Couldn't write the Dota 2 GSI config: {e}"))?;
     Ok(cfg_path.to_string_lossy().to_string())
 }
 
@@ -907,6 +927,8 @@ fn today_ymd_hms() -> String {
 fn spawn_ocr_worker(app: AppHandle, cooldown_guard: CooldownGuard) -> SyncSender<OcrJob> {
     let (tx, rx) = mpsc::sync_channel::<OcrJob>(16);
     std::thread::spawn(move || {
+        // OCR runs mid-match: only on CPU time the game leaves idle.
+        crate::platform::lower_current_thread_priority();
         let mut feed = crate::valorant::KillFeedTracker::default();
         let mut kill_times: Vec<Instant> = Vec::new();
         while let Ok(job) = rx.recv() {
@@ -980,6 +1002,7 @@ fn spawn_ocr_worker(app: AppHandle, cooldown_guard: CooldownGuard) -> SyncSender
                     chain as u32,
                     2,
                     Duration::from_millis(1500),
+                    job.segment_time,
                 );
             }
             // The scanned segment is already finished: little post-roll needed.
@@ -993,6 +1016,7 @@ fn spawn_ocr_worker(app: AppHandle, cooldown_guard: CooldownGuard) -> SyncSender
                     6,
                     1,
                     Duration::from_millis(1500),
+                    job.segment_time,
                 );
             }
         }
@@ -1005,20 +1029,20 @@ fn spawn_ocr_worker(app: AppHandle, cooldown_guard: CooldownGuard) -> SyncSender
 fn emit_match_summary(app: &AppHandle, game: &str, with_kills: bool) {
     let (clips, autos) = crate::capture::take_match_clip_counts();
     let kills = MATCH_KILLS.swap(0, Ordering::Relaxed);
-    let mut detail = format!("{clips} clip(s) dont {autos} auto");
+    let mut detail = crate::tr!("{clips} clip(s) dont {autos} auto", "{clips} clip(s), {autos} automatic");
     if with_kills {
-        detail.push_str(&format!(" · {kills} kill(s) détecté(s)"));
+        detail.push_str(&crate::tr!(" · {kills} kill(s) détecté(s)", " · {kills} kill(s) detected"));
     }
-    overlay::show_overlay_notification(app, "clip", format!("Fin de partie · {game}"), detail.clone());
+    overlay::show_overlay_notification(app, "clip", crate::tr!("Fin de partie · {game}", "Match over · {game}"), detail.clone());
     let _ = app.emit(
         "capture-notice",
         NoticePayload {
-            message: format!("Fin de partie · {game} : {detail}"),
+            message: crate::tr!("Fin de partie · {game} : {detail}", "Match over · {game}: {detail}"),
             kind: "summary".to_string(),
             play_sound: false,
         },
     );
-    record_engine_event(format!("Fin de partie {game} · {detail}"));
+    record_engine_event(crate::tr!("Fin de partie {game} · {detail}", "Match over {game} · {detail}"));
 }
 
 fn reset_match_counters() {
@@ -1041,7 +1065,6 @@ pub fn start_background_watcher(app: AppHandle) {
         let mut scanned_segments: HashMap<String, SystemTime> = HashMap::new();
         let mut lol_seen_events: HashSet<u64> = HashSet::new();
         let mut lol_active_player: Option<String> = None;
-        let mut auto_started_replay = false;
         let mut was_game_running = false;
         let mut cached_games: Vec<Game> = Vec::new();
         let mut cached_games_at: Option<Instant> = None;
@@ -1050,10 +1073,22 @@ pub fn start_background_watcher(app: AppHandle) {
         let mut session_started: Option<Instant> = None;
         let mut valorant_state: Option<String> = None;
         let mut audio_retries = 0u32;
+        let mut library_print: Option<u64> = None;
+        let mut loops = 0u64;
         let mut last_audio_retry: Option<Instant> = None;
 
         loop {
             std::thread::sleep(Duration::from_secs(5));
+            loops += 1;
+
+            // A game installed or removed while Kuro is open: refresh the library.
+            if loops % 3 == 0 {
+                let print = crate::commands::library_fingerprint();
+                if library_print.is_some_and(|prev| prev != print) {
+                    let _ = app.emit("library-changed", ());
+                }
+                library_print = Some(print);
+            }
 
             let (running_ids, running_pids) = collect_running_games_and_pids(&app);
             let external_game = detect_active_external_game();
@@ -1062,8 +1097,8 @@ pub fn start_background_watcher(app: AppHandle) {
             let mut settings = load_settings(&app);
             let cooldown_secs = settings.capture.auto_clip_cooldown_secs.max(10) as u64;
 
-            // 1. Auto-Record GPU Replay Buffer whenever a Steam or external game runs
-            if settings.capture.auto_record_on_game {
+            // 1. Replay is always on; make sure it runs (with sound) while a game does.
+            {
                 let status = get_replay_status(&app);
                 // Started on a silent desktop, the replay falls back to video only
                 // (loopback audio sends nothing until something plays). A game
@@ -1078,19 +1113,10 @@ pub fn start_background_watcher(app: AppHandle) {
                     audio_retries += 1;
                     last_audio_retry = Some(Instant::now());
                     stop_replay_buffer_process();
-                    if start_replay_buffer(&app).is_ok() {
-                        auto_started_replay = true;
-                    }
+                    let _ = start_replay_buffer(&app);
                     let _ = app.emit("replay-status-changed", get_replay_status(&app));
                 }
-                if any_game_running && !status.active {
-                    if start_replay_buffer(&app).is_ok() {
-                        auto_started_replay = true;
-                        let _ = app.emit("replay-status-changed", get_replay_status(&app));
-                    }
-                } else if !any_game_running && auto_started_replay && status.active {
-                    stop_replay_buffer_process();
-                    auto_started_replay = false;
+                if any_game_running && !status.active && start_replay_buffer(&app).is_ok() {
                     let _ = app.emit("replay-status-changed", get_replay_status(&app));
                 }
             }
@@ -1099,6 +1125,7 @@ pub fn start_background_watcher(app: AppHandle) {
                 if was_game_running {
                     // The real-time loop re-boosts on its own if another fullscreen game is up.
                     let _ = optimizer::restore_after_game();
+                    optimizer::set_launcher_in_background(false);
                     was_game_running = false;
                     // Games without a match API: the session ends when the game closes.
                     if let (Some(game), Some(started)) = (session_game.take(), session_started.take()) {
@@ -1123,6 +1150,9 @@ pub fn start_background_watcher(app: AppHandle) {
                 lol_seen_events.clear();
                 lol_active_player = None;
                 continue;
+            }
+            if !was_game_running {
+                optimizer::set_launcher_in_background(true);
             }
             was_game_running = true;
 
@@ -1328,16 +1358,17 @@ pub fn start_background_watcher(app: AppHandle) {
                                     .iter()
                                     .find(|g| &g.id == id)
                                     .map(|g| g.name.clone())
-                                    .unwrap_or_else(|| format!("Jeu {id}"));
+                                    .unwrap_or_else(|| crate::tr!("Jeu {id}", "Game {id}"));
                                 request_auto_clip(
                                     &app,
                                     &cooldown_guard,
                                     cooldown_secs,
                                     gname,
-                                    "Succès Steam".to_string(),
+                                    crate::tr!("Succès Steam", "Steam achievement"),
                                     2,
                                     1,
                                     Duration::from_millis(2500),
+                                    SystemTime::now(),
                                 );
                             }
                             _ => {}
@@ -1362,6 +1393,7 @@ pub fn start_background_watcher(app: AppHandle) {
                         priority,
                         1,
                         Duration::from_millis(3500),
+                        SystemTime::now(),
                     );
                 }
             }
@@ -1436,6 +1468,7 @@ mod tests {
             min_priority: 2,
             first_at: t0,
             due_at: t0 + Duration::from_secs(4),
+            clip_end: SystemTime::now(),
         };
         // A lone kill is not worth a clip yet.
         assert!(p.priority < p.min_priority);

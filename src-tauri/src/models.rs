@@ -65,6 +65,12 @@ pub struct CustomGame {
     pub hero_url: Option<String>,
     pub cover_url: Option<String>,
     pub last_played: u64,
+    /// Steam store id found from the name: artwork and the game page come from it.
+    #[serde(default)]
+    pub steam_appid: Option<String>,
+    /// The store was already searched for this game (found or not).
+    #[serde(default)]
+    pub metadata_checked: bool,
 }
 
 fn default_clip_hotkey() -> String {
@@ -248,6 +254,11 @@ pub struct AppSettings {
     pub discord_client_id: String,
     #[serde(default)]
     pub discord_webhook_url: String,
+    /// Streamable account for share links (password encrypted, see protect.rs).
+    #[serde(default)]
+    pub streamable_email: String,
+    #[serde(default)]
+    pub streamable_password: String,
     #[serde(default = "default_palette")]
     pub accent_palette: String,
     #[serde(default = "default_true")]
@@ -298,6 +309,17 @@ pub struct AppSettings {
     /// Guide button (or View + Menu) brings Kuro to the front.
     #[serde(default = "default_true")]
     pub gamepad_home_shortcut: bool,
+    /// The player's own library categories, like Steam collections.
+    #[serde(default)]
+    pub collections: Vec<GameCollection>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GameCollection {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub game_ids: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -315,6 +337,8 @@ impl Default for AppSettings {
             discord_rpc_enabled: true,
             discord_client_id: String::new(),
             discord_webhook_url: String::new(),
+            streamable_email: String::new(),
+            streamable_password: String::new(),
             accent_palette: default_palette(),
             show_friends: true,
             show_favorites_bar: true,
@@ -338,6 +362,7 @@ impl Default for AppSettings {
             enabled_plugins: Vec::new(),
             gamepad_enabled: true,
             gamepad_home_shortcut: true,
+            collections: Vec::new(),
         }
     }
 }

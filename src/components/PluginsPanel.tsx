@@ -99,20 +99,26 @@ export function PluginsPanel({ onPluginsChanged }: { onPluginsChanged: () => voi
         </div>
       </div>
 
-      <div className="rounded-2xl bg-white/[0.05] p-5 flex flex-col gap-5">
+      {plugins === null && !error && (
+        <div className="text-xs text-white/45">
+          {pick("Chargement...", "Loading...", "Cargando...", "Wird geladen...", "Wczytywanie...")}
+        </div>
+      )}
+
+      {[
+        { id: "minecraft", label: "Minecraft" },
+        { id: "modding", label: pick("Mods", "Mods", "Mods", "Mods", "Mody") },
+        { id: "emulators", label: pick("Émulateurs", "Emulators", "Emuladores", "Emulatoren", "Emulatory") },
+      ].map((cat) => {
+        const items = plugins?.filter((p) => p.category === cat.id) ?? [];
+        if (items.length === 0) return null;
+        return (
+      <div key={cat.id} className="rounded-2xl bg-white/[0.05] p-5 flex flex-col gap-5">
         <div className="text-xs font-medium text-white/45 uppercase tracking-wider">
-          Minecraft
+          {cat.label}
         </div>
 
-        {plugins === null && !error && (
-          <div className="text-xs text-white/45">
-            {pick("Chargement...", "Loading...", "Cargando...", "Wird geladen...", "Wczytywanie...")}
-          </div>
-        )}
-
-        {plugins
-          ?.filter((p) => p.category === "minecraft")
-          .map((p, idx) => (
+        {items.map((p, idx) => (
             <div
               key={p.id}
               className={`flex items-start justify-between gap-4 ${
@@ -142,15 +148,15 @@ export function PluginsPanel({ onPluginsChanged }: { onPluginsChanged: () => voi
                   <div className="text-[11px] text-white/40 mt-1.5 max-w-xl">
                     {p.direct_launch
                       ? pick(
-                          "GRAJ lance directement l'instance. Le temps de jeu est suivi automatiquement.",
-                          "PLAY starts the instance directly. Playtime is tracked automatically.",
+                          "JOUER lance directement le jeu. Le temps de jeu est suivi automatiquement.",
+                          "PLAY starts the game directly. Playtime is tracked automatically.",
                           "JUGAR inicia la instancia directamente. El tiempo de juego se registra automáticamente.",
                           "SPIELEN startet die Instanz direkt. Die Spielzeit wird automatisch erfasst.",
                           "GRAJ uruchamia instancję bezpośrednio. Czas gry jest liczony automatycznie."
                         )
                       : pick(
-                          "JOUER ouvre le launcher : démarrez l'instance depuis celui-ci. Le temps de jeu est suivi automatiquement.",
-                          "PLAY opens the launcher: start the instance from there. Playtime is tracked automatically.",
+                          "JOUER ouvre le launcher : démarrez le jeu depuis celui-ci. Le temps de jeu est suivi automatiquement.",
+                          "PLAY opens the launcher: start the game from there. Playtime is tracked automatically.",
                           "JUGAR abre el launcher: inicia la instancia desde allí. El tiempo de juego se registra automáticamente.",
                           "SPIELEN öffnet den Launcher: starte die Instanz dort. Die Spielzeit wird automatisch erfasst.",
                           "GRAJ otwiera launcher: uruchom w nim instancję. Czas gry jest liczony automatycznie."
@@ -169,9 +175,11 @@ export function PluginsPanel({ onPluginsChanged }: { onPluginsChanged: () => voi
               )}
             </div>
           ))}
-
-        {error && <p className="text-xs text-amber-300">{error}</p>}
       </div>
+        );
+      })}
+
+      {error && <p className="text-xs text-amber-300">{error}</p>}
     </div>
   );
 }

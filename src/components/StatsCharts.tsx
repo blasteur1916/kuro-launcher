@@ -287,7 +287,7 @@ export function ActivityKpiGrid({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
       {/* Card 1: Aujourd'hui (Frosted glass card + interactive 3 vertical bars) */}
-      <div className="rounded-2xl bg-white/[0.05] hover:bg-white/[0.07] backdrop-blur-xl border border-white/[0.08] p-4 flex flex-col justify-between gap-3 transition-colors">
+      <div className="rounded-2xl bg-zinc-900 hover:bg-zinc-800/80 p-4 flex flex-col justify-between gap-3 transition-colors">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-medium text-white/60">
             {hoveredBar3 !== null
@@ -371,7 +371,7 @@ export function ActivityKpiGrid({
       </div>
 
       {/* Card 2: 7 derniers jours (Frosted glass + interactive SVG sparkline) */}
-      <div className="rounded-2xl bg-white/[0.05] hover:bg-white/[0.07] backdrop-blur-xl border border-white/[0.08] p-4 flex flex-col justify-between gap-3 transition-colors">
+      <div className="rounded-2xl bg-zinc-900 hover:bg-zinc-800/80 p-4 flex flex-col justify-between gap-3 transition-colors">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-medium text-white/60">
             {pick(
@@ -487,7 +487,7 @@ export function ActivityKpiGrid({
       </div>
 
       {/* Card 3: 30 derniers jours (Frosted glass + interactive circular ring gauge) */}
-      <div className="rounded-2xl bg-white/[0.05] hover:bg-white/[0.07] backdrop-blur-xl border border-white/[0.08] p-4 flex flex-col justify-between gap-3 transition-colors">
+      <div className="rounded-2xl bg-zinc-900 hover:bg-zinc-800/80 p-4 flex flex-col justify-between gap-3 transition-colors">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-medium text-white/60">
             {pick(
@@ -570,7 +570,7 @@ export function ActivityKpiGrid({
       </div>
 
       {/* Card 4: Temps de jeu total (Frosted glass + interactive 8-bar top games equalizer) */}
-      <div className="rounded-2xl bg-white/[0.05] hover:bg-white/[0.07] backdrop-blur-xl border border-white/[0.08] p-4 flex flex-col justify-between gap-3 transition-colors">
+      <div className="rounded-2xl bg-zinc-900 hover:bg-zinc-800/80 p-4 flex flex-col justify-between gap-3 transition-colors">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-medium text-white/60">
             {pick(
@@ -837,7 +837,7 @@ export function ActivityPerformanceGauge({
             );
 
   return (
-    <div className="rounded-2xl bg-white/[0.05] hover:bg-white/[0.06] backdrop-blur-xl border border-white/[0.08] px-6 py-5 flex flex-col md:flex-row items-center justify-between gap-6 transition-colors">
+    <div className="rounded-2xl bg-zinc-900 px-6 py-5 flex flex-col md:flex-row items-center justify-between gap-6 transition-colors">
       <div className="flex flex-col items-center md:items-start">
         <div className="text-xs font-medium text-white/60 mb-1">
           {pick(
@@ -1927,7 +1927,7 @@ export function MonthlyWrappedCard({
   );
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-white/[0.05] backdrop-blur-xl border border-white/[0.08] p-6 flex flex-col gap-6">
+    <div className="relative overflow-hidden rounded-2xl bg-white/[0.05] p-6 flex flex-col gap-6">
       {topBackdrop && (
         <>
           <img
@@ -1962,7 +1962,7 @@ export function MonthlyWrappedCard({
           </div>
         </div>
 
-        <div className="inline-flex rounded-full bg-white/[0.06] border border-white/[0.08] p-0.5 gap-0.5">
+        <div className="inline-flex rounded-full bg-white/[0.06] p-0.5 gap-0.5">
           {(
             [
               [0, pick("Ce mois", "This month", "Este mes", "Dieser Monat")],

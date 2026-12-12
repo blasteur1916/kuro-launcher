@@ -22,13 +22,21 @@ use crate::launchers_local::curated_external_artwork;
 use crate::models::Game;
 use crate::proc_scan::{is_java_process, ProcSnapshot};
 
+#[path = "plugins_extra.rs"]
+mod extra;
+use extra::*;
+
 pub const PLUGIN_PRISM: &str = "minecraft_prism";
 pub const PLUGIN_CURSEFORGE: &str = "minecraft_curseforge";
 pub const PLUGIN_MODRINTH: &str = "minecraft_modrinth";
+pub const PLUGIN_ONECLIENT: &str = "minecraft_oneclient";
+pub const PLUGIN_NORISK: &str = "minecraft_norisk";
 
 const SOURCE_PRISM: &str = "prism";
 const SOURCE_CURSEFORGE: &str = "curseforge";
 const SOURCE_MODRINTH: &str = "modrinth";
+const SOURCE_ONECLIENT: &str = "oneclient";
+const SOURCE_NORISK: &str = "norisk";
 
 const ID_PREFIX: &str = "mc_";
 
@@ -54,6 +62,8 @@ pub struct PluginInfo {
 struct PluginDef {
     id: &'static str,
     name: &'static str,
+    /// UI group: "minecraft", "modding" or "emulators".
+    category: &'static str,
     windows: bool,
     macos: bool,
     linux: bool,
@@ -64,6 +74,7 @@ const PLUGINS: &[PluginDef] = &[
     PluginDef {
         id: PLUGIN_PRISM,
         name: "Prism Launcher",
+        category: "minecraft",
         windows: true,
         macos: true,
         linux: true,
@@ -72,6 +83,7 @@ const PLUGINS: &[PluginDef] = &[
     PluginDef {
         id: PLUGIN_CURSEFORGE,
         name: "CurseForge",
+        category: "minecraft",
         windows: true,
         macos: false,
         linux: false,
@@ -80,10 +92,92 @@ const PLUGINS: &[PluginDef] = &[
     PluginDef {
         id: PLUGIN_MODRINTH,
         name: "Modrinth App",
+        category: "minecraft",
         windows: true,
         macos: false,
         linux: false,
         direct_launch: false,
+    },
+    PluginDef {
+        id: PLUGIN_ONECLIENT,
+        name: "OneClient",
+        category: "minecraft",
+        windows: true,
+        macos: true,
+        linux: true,
+        direct_launch: true,
+    },
+    PluginDef {
+        id: PLUGIN_NORISK,
+        name: "NoRisk Client",
+        category: "minecraft",
+        windows: true,
+        macos: true,
+        linux: true,
+        direct_launch: false,
+    },
+    PluginDef {
+        id: PLUGIN_MC_CLIENTS,
+        name: "Lunar · Dawn · Feather · Badlion",
+        category: "minecraft",
+        windows: true,
+        macos: false,
+        linux: false,
+        direct_launch: false,
+    },
+    PluginDef {
+        id: PLUGIN_ATLAUNCHER,
+        name: "ATLauncher",
+        category: "minecraft",
+        windows: true,
+        macos: true,
+        linux: true,
+        direct_launch: true,
+    },
+    PluginDef {
+        id: PLUGIN_GDLAUNCHER,
+        name: "GDLauncher",
+        category: "minecraft",
+        windows: true,
+        macos: true,
+        linux: true,
+        direct_launch: false,
+    },
+    PluginDef {
+        id: PLUGIN_THUNDERSTORE,
+        name: "Thunderstore / r2modman",
+        category: "modding",
+        windows: true,
+        macos: false,
+        linux: false,
+        direct_launch: true,
+    },
+    PluginDef {
+        id: PLUGIN_RETROARCH,
+        name: "RetroArch",
+        category: "emulators",
+        windows: true,
+        macos: true,
+        linux: true,
+        direct_launch: true,
+    },
+    PluginDef {
+        id: PLUGIN_DOLPHIN,
+        name: "Dolphin (GameCube / Wii)",
+        category: "emulators",
+        windows: true,
+        macos: true,
+        linux: true,
+        direct_launch: true,
+    },
+    PluginDef {
+        id: PLUGIN_PCSX2,
+        name: "PCSX2 (PlayStation 2)",
+        category: "emulators",
+        windows: true,
+        macos: true,
+        linux: true,
+        direct_launch: true,
     },
 ];
 
@@ -98,11 +192,12 @@ pub fn is_known_plugin(id: &str) -> bool {
 }
 
 pub fn is_plugin_source(source: &str) -> bool {
-    matches!(source, SOURCE_PRISM | SOURCE_CURSEFORGE | SOURCE_MODRINTH)
+    matches!(source, SOURCE_PRISM | SOURCE_CURSEFORGE | SOURCE_MODRINTH | SOURCE_ONECLIENT | SOURCE_NORISK)
+        || is_extra_source(source)
 }
 
 pub fn is_plugin_id(id: &str) -> bool {
-    id.starts_with(ID_PREFIX)
+    id.starts_with(ID_PREFIX) || id.starts_with(EXTRA_ID_PREFIX)
 }
 
 fn is_enabled(enabled: &[String], id: &str) -> bool {
@@ -123,7 +218,7 @@ pub fn list_plugins(enabled: &[String]) -> Vec<PluginInfo> {
             PluginInfo {
                 id: def.id.to_string(),
                 name: def.name.to_string(),
-                category: "minecraft".to_string(),
+                category: def.category.to_string(),
                 platforms: [("windows", def.windows), ("macos", def.macos), ("linux", def.linux)]
                     .iter()
                     .filter(|(_, on)| *on)
@@ -162,7 +257,9 @@ fn scan_plugin(id: &str) -> Vec<Game> {
         PLUGIN_PRISM => scan_prism(),
         PLUGIN_CURSEFORGE => scan_curseforge(),
         PLUGIN_MODRINTH => scan_modrinth(),
-        _ => Vec::new(),
+        PLUGIN_ONECLIENT => scan_oneclient(),
+        PLUGIN_NORISK => scan_norisk(),
+        other => scan_extra(other).unwrap_or_default(),
     }
 }
 
@@ -171,7 +268,9 @@ fn data_roots(id: &str) -> Vec<PathBuf> {
         PLUGIN_PRISM => prism_data_dirs(),
         PLUGIN_CURSEFORGE => curseforge_instance_roots(),
         PLUGIN_MODRINTH => modrinth_data_dirs(),
-        _ => Vec::new(),
+        PLUGIN_ONECLIENT => oneclient_data_dirs(),
+        PLUGIN_NORISK => norisk_profile_roots(),
+        other => extra_data_roots(other).unwrap_or_default(),
     }
 }
 
@@ -815,6 +914,207 @@ fn launch_modrinth() -> Result<(), String> {
 }
 
 /* -------------------------------------------------------------------------
+   OneClient (Polyfrost): clusters in <data>/Polyfrost/OneClient/clusters,
+   started directly with oneclient://launch/<folder>.
+   ------------------------------------------------------------------------- */
+
+fn oneclient_data_dirs() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(appdata) = env_dir("APPDATA") {
+            roots.push(appdata.join("Polyfrost").join("OneClient"));
+        }
+        // Older builds: ProjectDirs("org", "Polyfrost", "OneClient") local data.
+        if let Some(local) = env_dir("LOCALAPPDATA") {
+            roots.push(local.join("Polyfrost").join("OneClient").join("data"));
+        }
+    }
+    if let Some(home) = crate::platform::home_dir() {
+        #[cfg(target_os = "macos")]
+        {
+            roots.push(home.join("Library/Application Support/Polyfrost/OneClient"));
+            roots.push(home.join("Library/Application Support/org.Polyfrost.OneClient"));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let data = crate::platform::xdg_data_home().unwrap_or_else(|| home.join(".local/share"));
+            roots.push(data.join("Polyfrost").join("OneClient"));
+            roots.push(data.join("oneclient"));
+        }
+        let _ = &home;
+    }
+    // A data folder moved in OneClient's settings is named there.
+    let mut out = Vec::new();
+    for root in roots {
+        let moved = fs::read_to_string(root.join("settings.json"))
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|v| v.get("data_dir").and_then(|d| d.as_str()).map(PathBuf::from));
+        for dir in moved.into_iter().chain(std::iter::once(root)) {
+            if dir.join("clusters").is_dir() && !out.contains(&dir) {
+                out.push(dir);
+            }
+        }
+    }
+    out
+}
+
+fn scan_oneclient() -> Vec<Game> {
+    let mut out = Vec::new();
+    for data_dir in oneclient_data_dirs() {
+        let Ok(entries) = fs::read_dir(data_dir.join("clusters")) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let dir = e.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let folder = e.file_name().to_string_lossy().to_string();
+            if folder.starts_with('.') {
+                continue;
+            }
+            out.push(instance_to_game(InstanceInfo {
+                source: SOURCE_ONECLIENT,
+                key: folder.clone(),
+                name: folder,
+                instance_dir: dir.clone(),
+                game_dir: dir.clone(),
+                tag: "OneClient".to_string(),
+                last_played: 0,
+                playtime_minutes: 0,
+                icon_path: Some(dir.join("icon.png")),
+            }));
+        }
+    }
+    out
+}
+
+fn launch_oneclient(game: &Game) -> Result<(), String> {
+    let folder = game
+        .install_dir
+        .as_deref()
+        .and_then(|d| Path::new(d).file_name())
+        .map(|n| n.to_string_lossy().to_string())
+        .ok_or("OneClient cluster folder not found")?;
+    let encoded: String = folder
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    crate::platform::open_uri(&format!("oneclient://launch/{encoded}"))
+        .map_err(|e| format!("OneClient: {e}"))
+}
+
+/* -------------------------------------------------------------------------
+   NoRisk Client: profiles in <NoRisk>/meta/profiles (names live in its
+   database, folders carry them too). NoRisk needs its own sign-in to start a
+   profile, so PLAY opens the launcher; playtime is still tracked.
+   ------------------------------------------------------------------------- */
+
+fn norisk_profile_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    #[cfg(target_os = "windows")]
+    if let Some(appdata) = env_dir("APPDATA") {
+        roots.push(appdata.join("norisk").join("NoRiskClientV3").join("meta").join("profiles"));
+    }
+    if let Some(home) = crate::platform::home_dir() {
+        #[cfg(target_os = "macos")]
+        roots.push(home.join("Library/Application Support/gg.norisk.NoRiskClientV3/meta/profiles"));
+        #[cfg(target_os = "linux")]
+        {
+            let data = crate::platform::xdg_data_home().unwrap_or_else(|| home.join(".local/share"));
+            roots.push(data.join("noriskclientv3/meta/profiles"));
+            roots.push(home.join(".var/app/gg.norisk.NoRiskClientLauncherV3/data/noriskclientv3/meta/profiles"));
+        }
+        let _ = &home;
+    }
+    roots.into_iter().filter(|p| p.is_dir()).collect()
+}
+
+/// A Minecraft game folder: what every profile has once it has been played.
+fn looks_like_game_dir(dir: &Path) -> bool {
+    ["options.txt", "mods", "saves", "logs", "config"]
+        .iter()
+        .any(|m| dir.join(m).exists())
+}
+
+fn scan_norisk() -> Vec<Game> {
+    let mut out = Vec::new();
+    for root in norisk_profile_roots() {
+        // Profiles sit at the top, or under noriskclient/<variant> and groups/<group>.
+        let mut stack = vec![(root.clone(), 0u8)];
+        while let Some((dir, depth)) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else { continue };
+            for e in entries.flatten() {
+                let path = e.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                if looks_like_game_dir(&path) {
+                    let folder = e.file_name().to_string_lossy().to_string();
+                    let rel = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().to_string();
+                    out.push(instance_to_game(InstanceInfo {
+                        source: SOURCE_NORISK,
+                        key: rel,
+                        name: folder,
+                        instance_dir: path.clone(),
+                        game_dir: path.clone(),
+                        tag: "NoRisk Client".to_string(),
+                        last_played: 0,
+                        playtime_minutes: 0,
+                        icon_path: None,
+                    }));
+                } else if depth < 2 {
+                    stack.push((path, depth + 1));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn launch_norisk() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut candidates = Vec::new();
+        if let Some(local) = env_dir("LOCALAPPDATA") {
+            candidates.push(local.join("NoRisk Launcher").join("NoRisk Launcher.exe"));
+            candidates.push(local.join("Programs").join("NoRisk Launcher").join("NoRisk Launcher.exe"));
+        }
+        if let Some(pf) = env_dir("ProgramFiles") {
+            candidates.push(pf.join("NoRisk Launcher").join("NoRisk Launcher.exe"));
+        }
+        let exe = candidates.into_iter().find(|p| p.is_file()).ok_or("NoRisk Launcher not found")?;
+        return Command::new(exe).spawn().map(|_| ()).map_err(|e| format!("NoRisk Launcher: {e}"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return Command::new("open")
+            .args(["-a", "NoRisk Launcher"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("NoRisk Launcher: {e}"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = if let Some(bin) = ["norisk-launcher", "NoRisk Launcher"].iter().find_map(|b| crate::platform::which(b)) {
+            Command::new(bin)
+        } else {
+            let mut c = Command::new("flatpak");
+            c.args(["run", "gg.norisk.NoRiskClientLauncherV3"]);
+            c
+        };
+        return cmd.spawn().map(|_| ()).map_err(|e| format!("NoRisk Launcher: {e}"));
+    }
+    #[allow(unreachable_code)]
+    Err("NoRisk Launcher is not supported on this OS".to_string())
+}
+
+/* -------------------------------------------------------------------------
    Launch & process tracking
    ------------------------------------------------------------------------- */
 
@@ -823,12 +1123,17 @@ pub fn launch_plugin_game(game: &Game) -> Result<(), String> {
         SOURCE_PRISM => launch_prism(game),
         SOURCE_CURSEFORGE => launch_curseforge(),
         SOURCE_MODRINTH => launch_modrinth(),
-        other => Err(format!("Unknown plugin source: {other}")),
+        SOURCE_ONECLIENT => launch_oneclient(game),
+        SOURCE_NORISK => launch_norisk(),
+        other => launch_extra(game).unwrap_or_else(|| Err(format!("Unknown plugin source: {other}"))),
     }
 }
 
 /// Java processes running this instance.
 pub fn plugin_game_pids(game: &Game, snapshot: &ProcSnapshot) -> Vec<u32> {
+    if let Some(pids) = extra_pids(game, snapshot) {
+        return pids;
+    }
     let Some(dir) = game.install_dir.as_deref() else {
         return Vec::new();
     };
@@ -838,6 +1143,38 @@ pub fn plugin_game_pids(game: &Game, snapshot: &ProcSnapshot) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn norisk_finds_profiles_at_any_supported_depth() {
+        let root = std::env::temp_dir().join(format!("kuro-norisk-{}", std::process::id()));
+        for (rel, marker) in [
+            ("Survival", "options.txt"),
+            ("noriskclient/new/1.21.4 NRC", "mods"),
+            ("groups/PvP/Bedwars", "saves"),
+            ("empty-folder", ""),
+        ] {
+            let dir = root.join(rel);
+            fs::create_dir_all(&dir).unwrap();
+            if !marker.is_empty() {
+                fs::create_dir_all(dir.join(marker)).unwrap();
+            }
+        }
+        let mut found = Vec::new();
+        let mut stack = vec![(root.clone(), 0u8)];
+        while let Some((dir, depth)) = stack.pop() {
+            for e in fs::read_dir(&dir).unwrap().flatten() {
+                let p = e.path();
+                if looks_like_game_dir(&p) {
+                    found.push(e.file_name().to_string_lossy().to_string());
+                } else if depth < 2 && p.is_dir() {
+                    stack.push((p, depth + 1));
+                }
+            }
+        }
+        found.sort();
+        assert_eq!(found, vec!["1.21.4 NRC", "Bedwars", "Survival"]);
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn parses_prism_instance_cfg() {
@@ -909,6 +1246,9 @@ mod tests {
         let prism = list.iter().find(|p| p.id == PLUGIN_PRISM).unwrap();
         let cf = list.iter().find(|p| p.id == PLUGIN_CURSEFORGE).unwrap();
         assert_eq!(prism.platforms, vec!["windows", "macos", "linux"]);
+        let one = list.iter().find(|p| p.id == PLUGIN_ONECLIENT).unwrap();
+        assert_eq!(one.platforms, vec!["windows", "macos", "linux"]);
+        assert!(one.direct_launch);
         assert_eq!(cf.platforms, vec!["windows"]);
         assert!(!prism.enabled && !cf.enabled);
         if cfg!(any(target_os = "linux", target_os = "macos")) {

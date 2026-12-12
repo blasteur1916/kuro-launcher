@@ -145,7 +145,7 @@ pub fn add_timeline_bookmark(app: &AppHandle, label: Option<String>, kind: &str)
     let final_label = label
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Marqueur".to_string());
+        .unwrap_or_else(|| crate::tr!("Marqueur", "Bookmark"));
 
     let mut guard = state_mutex().lock().unwrap_or_else(|e| e.into_inner());
     guard.bookmarks.push(PendingBookmark {
@@ -156,14 +156,14 @@ pub fn add_timeline_bookmark(app: &AppHandle, label: Option<String>, kind: &str)
     guard
         .bookmarks
         .retain(|b| b.recorded_at.elapsed().map(|d| d <= keep_window).unwrap_or(false));
-    guard.last_event = Some(format!("Marqueur posé ({final_label})"));
+    guard.last_event = Some(crate::tr!("Marqueur posé ({final_label})", "Bookmark placed ({final_label})"));
     let game_sub = guard.active_game.clone().unwrap_or_else(|| "Session active".to_string());
     drop(guard);
 
     overlay::show_overlay_notification(
         app,
         "bookmark",
-        format!("Marqueur posé · {final_label}"),
+        crate::tr!("Marqueur posé · {final_label}", "Bookmark placed · {final_label}"),
         game_sub,
     );
 }
@@ -181,17 +181,17 @@ pub fn captures_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let base = app
         .path()
         .app_local_data_dir()
-        .map_err(|e| format!("Impossible d'accéder au dossier local: {e}"))?;
+        .map_err(|e| crate::tr!("Impossible d'accéder au dossier local: {e}", "Can't access the local folder: {e}"))?;
     let dir = base.join("captures");
     fs::create_dir_all(&dir)
-        .map_err(|e| format!("Impossible de créer le dossier captures: {e}"))?;
+        .map_err(|e| crate::tr!("Impossible de créer le dossier captures: {e}", "Can't create the captures folder: {e}"))?;
     Ok(dir)
 }
 
 pub fn buffer_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = captures_dir(app)?.join(".buffer");
     fs::create_dir_all(&dir)
-        .map_err(|e| format!("Impossible de créer le dossier buffer: {e}"))?;
+        .map_err(|e| crate::tr!("Impossible de créer le dossier buffer: {e}", "Can't create the buffer folder: {e}"))?;
     Ok(dir)
 }
 
@@ -845,8 +845,8 @@ fn build_video_pipelines(
 pub fn start_replay_buffer(app: &AppHandle) -> Result<ReplayStatus, String> {
     if !is_ffmpeg_available() {
         let mut g = state_mutex().lock().unwrap_or_else(|e| e.into_inner());
-        g.last_error = Some("FFmpeg introuvable dans le PATH système".to_string());
-        return Err("FFmpeg introuvable dans le PATH système".to_string());
+        g.last_error = Some(crate::tr!("FFmpeg introuvable dans le PATH système", "FFmpeg was not found in the system PATH"));
+        return Err(crate::tr!("FFmpeg introuvable dans le PATH système", "FFmpeg was not found in the system PATH"));
     }
 
     let _starting = START_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -989,8 +989,8 @@ pub fn start_replay_buffer(app: &AppHandle) -> Result<ReplayStatus, String> {
             guard.audio_device = audio_label;
             guard.buffer_dir = Some(buf_dir);
             guard.last_error = None;
-            guard.last_event = Some(format!(
-                "Buffer actif ({}{}{})",
+            guard.last_event = Some(crate::tr!(
+                "Buffer actif ({}{}{})", "Buffer active ({}{}{})",
                 spec.label,
                 if spec.has_audio { " + Audio" } else { "" },
                 if spec.has_mic { " + Micro" } else { "" }
@@ -1008,7 +1008,7 @@ pub fn start_replay_buffer(app: &AppHandle) -> Result<ReplayStatus, String> {
             if !g.trim().is_empty() {
                 last_stderr_msg = g.trim().to_string();
             } else if !exited_early {
-                last_stderr_msg = format!("{}: aucune trame capturée", spec.label);
+                last_stderr_msg = crate::tr!("{}: aucune trame capturée", "{}: no frame captured", spec.label);
             }
         }
         // Why each pipeline was skipped, so a fallback to a heavier one can be explained.
@@ -1024,9 +1024,9 @@ pub fn start_replay_buffer(app: &AppHandle) -> Result<ReplayStatus, String> {
     }
 
     let final_err = if last_stderr_msg.is_empty() {
-        "Impossible de démarrer le buffer Replay (aucun encodeur compatible)".to_string()
+        crate::tr!("Impossible de démarrer le buffer Replay (aucun encodeur compatible)", "Couldn't start the replay buffer (no compatible encoder)")
     } else {
-        format!("Échec buffer Replay : {last_stderr_msg}")
+        crate::tr!("Échec buffer Replay : {last_stderr_msg}", "Replay buffer failed: {last_stderr_msg}")
     };
 
     let mut guard = state_mutex().lock().unwrap_or_else(|e| e.into_inner());
@@ -1095,15 +1095,18 @@ pub fn enforce_storage_limit(app: &AppHandle) {
     }
 }
 
+/// `until`: the clip ends there (an auto-clip ends shortly after its event,
+/// not when it is saved); None ends it now.
 pub fn save_replay_clip_with_meta(
     app: &AppHandle,
     game_name: Option<String>,
     auto_captured: bool,
     trigger_label: Option<String>,
+    until: Option<SystemTime>,
 ) -> Result<CaptureItem, String> {
     let status = get_replay_status(app);
     if !status.active {
-        return Err("Activez d'abord le Replay pour sauvegarder un clip".to_string());
+        return Err(crate::tr!("Activez d'abord le Replay pour sauvegarder un clip", "Turn on Replay first to save a clip"));
     }
 
     let _lock = export_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -1114,7 +1117,7 @@ pub fn save_replay_clip_with_meta(
     let out_dir = captures_dir(app)?;
 
     let mut segments: Vec<(SystemTime, PathBuf)> = fs::read_dir(&buf_dir)
-        .map_err(|e| format!("Lecture buffer impossible: {e}"))?
+        .map_err(|e| crate::tr!("Lecture buffer impossible: {e}", "Can't read the buffer: {e}"))?
         .flatten()
         .filter_map(|entry| {
             let p = entry.path();
@@ -1131,15 +1134,23 @@ pub fn save_replay_clip_with_meta(
         .collect();
 
     segments.sort_by_key(|(t, _)| *t);
+    if let Some(end) = until {
+        // A segment's mtime is the end of its footage: keep the one holding `end`.
+        let limit = end + Duration::from_secs(SEGMENT_SECS as u64);
+        if segments.iter().any(|(t, _)| *t <= limit) {
+            segments.retain(|(t, _)| *t <= limit);
+        }
+    }
 
     if segments.is_empty() {
-        return Err("Buffer en cours d'initialisation, patientez 2 secondes".to_string());
+        return Err(crate::tr!("Buffer en cours d'initialisation, patientez 2 secondes", "The buffer is starting, wait 2 seconds"));
     }
 
     // The segment ffmpeg is still writing holds the last seconds before the
     // hotkey, the moment the user wants: MPEG-TS is readable mid-write, so it is
     // kept, cut just before its unfinished tail (`outpoint`) to avoid a torn frame.
-    let newest_in_progress = segments
+    let newest_in_progress = until.is_none()
+        && segments
         .last()
         .and_then(|(t, _)| t.elapsed().ok())
         .map(|d| d < Duration::from_millis(700))
@@ -1168,7 +1179,10 @@ pub fn save_replay_clip_with_meta(
 
     let full_count = chosen.len() - usize::from(partial.is_some());
     let clip_span_secs = full_count as f64 * SEGMENT_SECS as f64 + partial.unwrap_or(0.0);
-    let now_sys = SystemTime::now();
+    let now_sys = match until {
+        Some(end) => segments.last().map(|(t, _)| *t).unwrap_or(end),
+        None => SystemTime::now(),
+    };
     let clip_start_sys = now_sys
         .checked_sub(Duration::from_secs_f64(clip_span_secs))
         .unwrap_or(UNIX_EPOCH);
@@ -1190,7 +1204,7 @@ pub fn save_replay_clip_with_meta(
         concat_body.push_str(&format!("outpoint {:.3}\n", probe_start_secs(last) + secs));
     }
     fs::write(&concat_path, concat_body)
-        .map_err(|e| format!("Erreur création liste concat: {e}"))?;
+        .map_err(|e| crate::tr!("Erreur création liste concat: {e}", "Couldn't create the concat list: {e}"))?;
 
     let prefix = if auto_captured { "autoclip" } else { "clip" };
     let filename = format!("{prefix}_{ts}_{seq}.mp4");
@@ -1273,8 +1287,8 @@ pub fn save_replay_clip_with_meta(
                 .as_ref()
                 .map(|l| format!("{l} · {}", resolved_game.as_deref().unwrap_or("Clip")))
                 .unwrap_or_else(|| {
-                    format!(
-                        "Clip sauvegardé · {}",
+                    crate::tr!(
+                        "Clip sauvegardé · {}", "Clip saved · {}",
                         resolved_game.as_deref().unwrap_or("Manuel")
                     )
                 });
@@ -1302,14 +1316,14 @@ pub fn save_replay_clip_with_meta(
         }
         _ => {
             let mut g = state_mutex().lock().unwrap_or_else(|e| e.into_inner());
-            g.last_error = Some("Échec de l'exportation concat du clip".to_string());
-            Err("Échec de l'exportation du clip".to_string())
+            g.last_error = Some(crate::tr!("Échec de l'exportation concat du clip", "Clip export (concat) failed"));
+            Err(crate::tr!("Échec de l'exportation du clip", "Clip export failed"))
         }
     }
 }
 
 pub fn save_replay_clip(app: &AppHandle) -> Result<CaptureItem, String> {
-    save_replay_clip_with_meta(app, None, false, None)
+    save_replay_clip_with_meta(app, None, false, None, None)
 }
 
 pub fn trim_clip(
@@ -1319,19 +1333,19 @@ pub fn trim_clip(
     end_sec: f64,
 ) -> Result<CaptureItem, String> {
     if !is_ffmpeg_available() {
-        return Err("FFmpeg introuvable dans le PATH système".to_string());
+        return Err(crate::tr!("FFmpeg introuvable dans le PATH système", "FFmpeg was not found in the system PATH"));
     }
     if end_sec <= start_sec || (end_sec - start_sec) < 0.4 {
-        return Err("La durée de découpe doit être d'au moins 0,4 s".to_string());
+        return Err(crate::tr!("La durée de découpe doit être d'au moins 0,4 s", "The trimmed clip must be at least 0.4 s long"));
     }
 
     let base = captures_dir(app)?;
     let src = PathBuf::from(&path);
-    let canon_base = fs::canonicalize(&base).map_err(|e| format!("Erreur dossier: {e}"))?;
-    let canon_src = fs::canonicalize(&src).map_err(|e| format!("Fichier introuvable: {e}"))?;
+    let canon_base = fs::canonicalize(&base).map_err(|e| crate::tr!("Erreur dossier: {e}", "Folder error: {e}"))?;
+    let canon_src = fs::canonicalize(&src).map_err(|e| crate::tr!("Fichier introuvable: {e}", "File not found: {e}"))?;
 
     if !canon_src.starts_with(&canon_base) {
-        return Err("Chemin de clip invalide".to_string());
+        return Err(crate::tr!("Chemin de clip invalide", "Invalid clip path"));
     }
 
     let src_name = src
@@ -1367,10 +1381,10 @@ pub fn trim_clip(
         .stderr(Stdio::null())
         .no_window()
         .status()
-        .map_err(|e| format!("Erreur FFmpeg trim: {e}"))?;
+        .map_err(|e| crate::tr!("Erreur FFmpeg trim: {e}", "FFmpeg trim error: {e}"))?;
 
     if !status.success() || !out_path.exists() {
-        return Err("Échec de la découpe du clip".to_string());
+        return Err(crate::tr!("Échec de la découpe du clip", "Trimming the clip failed"));
     }
 
     let game_name = prev_meta.as_ref().and_then(|m| m.game_name.clone());
@@ -1396,7 +1410,7 @@ pub fn trim_clip(
         CaptureMetaEntry {
             game_name: game_name.clone(),
             auto_captured: false,
-            trigger_label: Some("Découpé".to_string()),
+            trigger_label: Some(crate::tr!("Découpé", "Trimmed")),
             pinned: false,
             custom_title: custom_title.clone(),
             markers: shifted_markers.clone(),
@@ -1413,7 +1427,7 @@ pub fn trim_clip(
         size_bytes,
         game_name,
         auto_captured: false,
-        trigger_label: Some("Découpé".to_string()),
+        trigger_label: Some(crate::tr!("Découpé", "Trimmed")),
         pinned: false,
         custom_title,
         markers: shifted_markers,
@@ -1465,10 +1479,10 @@ pub fn get_clip_waveform(app: &AppHandle, path: String) -> Result<Vec<f32>, Stri
     const BARS: usize = 120;
     let base = captures_dir(app)?;
     let src = PathBuf::from(&path);
-    let canon_base = fs::canonicalize(&base).map_err(|e| format!("Erreur dossier: {e}"))?;
-    let canon_src = fs::canonicalize(&src).map_err(|e| format!("Fichier introuvable: {e}"))?;
+    let canon_base = fs::canonicalize(&base).map_err(|e| crate::tr!("Erreur dossier: {e}", "Folder error: {e}"))?;
+    let canon_src = fs::canonicalize(&src).map_err(|e| crate::tr!("Fichier introuvable: {e}", "File not found: {e}"))?;
     if !canon_src.starts_with(&canon_base) {
-        return Err("Chemin de clip invalide".to_string());
+        return Err(crate::tr!("Chemin de clip invalide", "Invalid clip path"));
     }
 
     let Ok(output) = Command::new("ffmpeg")
@@ -1522,15 +1536,15 @@ pub fn capture_clip_frame(
     time_sec: f64,
 ) -> Result<CaptureItem, String> {
     if !is_ffmpeg_available() {
-        return Err("FFmpeg introuvable dans le PATH système".to_string());
+        return Err(crate::tr!("FFmpeg introuvable dans le PATH système", "FFmpeg was not found in the system PATH"));
     }
 
     let base = captures_dir(app)?;
     let src = PathBuf::from(&path);
-    let canon_base = fs::canonicalize(&base).map_err(|e| format!("Erreur dossier: {e}"))?;
-    let canon_src = fs::canonicalize(&src).map_err(|e| format!("Fichier introuvable: {e}"))?;
+    let canon_base = fs::canonicalize(&base).map_err(|e| crate::tr!("Erreur dossier: {e}", "Folder error: {e}"))?;
+    let canon_src = fs::canonicalize(&src).map_err(|e| crate::tr!("Fichier introuvable: {e}", "File not found: {e}"))?;
     if !canon_src.starts_with(&canon_base) {
-        return Err("Chemin de clip invalide".to_string());
+        return Err(crate::tr!("Chemin de clip invalide", "Invalid clip path"));
     }
 
     let src_name = src
@@ -1555,10 +1569,10 @@ pub fn capture_clip_frame(
         .stderr(Stdio::null())
         .no_window()
         .status()
-        .map_err(|e| format!("Erreur extraction image: {e}"))?;
+        .map_err(|e| crate::tr!("Erreur extraction image: {e}", "Frame extraction error: {e}"))?;
 
     if !status.success() || !out_path.exists() {
-        return Err("Échec d'extraction de l'image".to_string());
+        return Err(crate::tr!("Échec d'extraction de l'image", "Frame extraction failed"));
     }
 
     let game_name = prev_meta.as_ref().and_then(|m| m.game_name.clone());
@@ -1568,7 +1582,7 @@ pub fn capture_clip_frame(
         CaptureMetaEntry {
             game_name: game_name.clone(),
             auto_captured: false,
-            trigger_label: Some("Image du clip".to_string()),
+            trigger_label: Some(crate::tr!("Image du clip", "Clip frame")),
             pinned: false,
             custom_title: None,
             markers: Vec::new(),
@@ -1578,7 +1592,7 @@ pub fn capture_clip_frame(
     overlay::show_overlay_notification(
         app,
         "screenshot",
-        "Image extraite du clip".to_string(),
+        crate::tr!("Image extraite du clip", "Frame extracted from the clip"),
         game_name.clone().unwrap_or_else(|| filename.clone()),
     );
 
@@ -1592,7 +1606,7 @@ pub fn capture_clip_frame(
         size_bytes,
         game_name,
         auto_captured: false,
-        trigger_label: Some("Image du clip".to_string()),
+        trigger_label: Some(crate::tr!("Image du clip", "Clip frame")),
         pinned: false,
         custom_title: None,
         markers: Vec::new(),
@@ -1602,15 +1616,15 @@ pub fn capture_clip_frame(
 /// Re-encodes any clip to strictly fit under Discord's 10 MB free upload limit (~8.8 MB target).
 pub fn compress_for_discord(app: &AppHandle, path: String) -> Result<CaptureItem, String> {
     if !is_ffmpeg_available() {
-        return Err("FFmpeg introuvable dans le PATH système".to_string());
+        return Err(crate::tr!("FFmpeg introuvable dans le PATH système", "FFmpeg was not found in the system PATH"));
     }
 
     let base = captures_dir(app)?;
     let src = PathBuf::from(&path);
-    let canon_base = fs::canonicalize(&base).map_err(|e| format!("Erreur dossier: {e}"))?;
-    let canon_src = fs::canonicalize(&src).map_err(|e| format!("Fichier introuvable: {e}"))?;
+    let canon_base = fs::canonicalize(&base).map_err(|e| crate::tr!("Erreur dossier: {e}", "Folder error: {e}"))?;
+    let canon_src = fs::canonicalize(&src).map_err(|e| crate::tr!("Fichier introuvable: {e}", "File not found: {e}"))?;
     if !canon_src.starts_with(&canon_base) {
-        return Err("Chemin de clip invalide".to_string());
+        return Err(crate::tr!("Chemin de clip invalide", "Invalid clip path"));
     }
 
     let src_name = src
@@ -1677,7 +1691,7 @@ pub fn compress_for_discord(app: &AppHandle, path: String) -> Result<CaptureItem
     }
 
     if !encoded {
-        return Err("Impossible de compresser le clip pour Discord".to_string());
+        return Err(crate::tr!("Impossible de compresser le clip pour Discord", "Couldn't compress the clip for Discord"));
     }
 
     let game_name = prev_meta.as_ref().and_then(|m| m.game_name.clone());
@@ -1801,13 +1815,13 @@ pub async fn share_clip_link(
 ) -> Result<ShareLinkResult, String> {
     let base = captures_dir(app)?;
     let target = PathBuf::from(&path);
-    let canon_base = fs::canonicalize(&base).map_err(|e| format!("Erreur dossier: {e}"))?;
-    let canon_target = fs::canonicalize(&target).map_err(|e| format!("Fichier introuvable: {e}"))?;
+    let canon_base = fs::canonicalize(&base).map_err(|e| crate::tr!("Erreur dossier: {e}", "Folder error: {e}"))?;
+    let canon_target = fs::canonicalize(&target).map_err(|e| crate::tr!("Fichier introuvable: {e}", "File not found: {e}"))?;
     if !canon_target.starts_with(&canon_base) {
-        return Err("Chemin de capture invalide".to_string());
+        return Err(crate::tr!("Chemin de capture invalide", "Invalid capture path"));
     }
 
-    let bytes = fs::read(&canon_target).map_err(|e| format!("Lecture impossible: {e}"))?;
+    let bytes = fs::read(&canon_target).map_err(|e| crate::tr!("Lecture impossible: {e}", "Can't read the file: {e}"))?;
     let filename = canon_target
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
@@ -1841,13 +1855,68 @@ pub async fn share_clip_link(
     }
     let client = builder
         .build()
-        .map_err(|e| format!("Client HTTP invalide: {e}"))?;
+        .map_err(|e| crate::tr!("Client HTTP invalide: {e}", "HTTP client error: {e}"))?;
 
     let boundary = format!(
         "----SteamLauncherBoundary{:x}{}",
         now_unix(),
         FILE_SEQ.fetch_add(1, Ordering::Relaxed)
     );
+
+    // Streamable when an account is set (videos only): a permanent page with a player.
+    let settings = load_settings(app);
+    if mime == "video/mp4" && !settings.streamable_email.trim().is_empty() {
+        let password = crate::protect::unprotect(&settings.streamable_password).ok_or_else(|| {
+            crate::tr!(
+                "Mot de passe Streamable illisible : ressaisissez-le dans Paramètres → Captures",
+                "Couldn't read the Streamable password: enter it again in Settings → Captures"
+            )
+        })?;
+        let body = build_multipart_form(&boundary, &[], "file", &filename, mime, &bytes);
+        let resp = client
+            .post("https://api.streamable.com/upload")
+            .basic_auth(settings.streamable_email.trim(), Some(password))
+            .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+            .timeout(Duration::from_secs(600))
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| crate::tr!("Envoi vers Streamable impossible : {e}", "Uploading to Streamable failed: {e}"))?;
+        if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(crate::tr!(
+                "Streamable a refusé la connexion : vérifiez l'e-mail et le mot de passe",
+                "Streamable rejected the login: check the email and password"
+            ));
+        }
+        if !resp.status().is_success() {
+            return Err(crate::tr!("Streamable HTTP {}", "Streamable HTTP {}", resp.status()));
+        }
+        let json: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| crate::tr!("Réponse Streamable invalide : {e}", "Invalid Streamable response: {e}"))?;
+        let code = json
+            .get("shortcode")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| crate::tr!("Streamable n'a pas renvoyé de lien", "Streamable didn't return a link"))?;
+        let url = format!("https://streamable.com/{code}");
+        let res = ShareLinkResult {
+            url: url.clone(),
+            direct_url: url,
+            provider: "streamable".to_string(),
+            expire_minutes: 0,
+            expires_at: 0,
+        };
+        copy_text_to_clipboard(&res.url);
+        overlay::show_overlay_notification(
+            app,
+            "share",
+            crate::tr!("Lien Streamable copié", "Streamable link copied"),
+            res.url.clone(),
+        );
+        return Ok(res);
+    }
 
     // 1. Primary: litterbox.catbox.moe -> returns direct video/mp4 URL (inline player in Discord & browsers)
     let litter_body = build_multipart_form(
@@ -1883,7 +1952,7 @@ pub async fn share_clip_link(
                     overlay::show_overlay_notification(
                         app,
                         "share",
-                        format!("Lien vidéo copié ({litter_time})"),
+                        crate::tr!("Lien vidéo copié ({litter_time})", "Video link copied ({litter_time})"),
                         res.url.clone(),
                     );
                     return Ok(res);
@@ -1910,15 +1979,15 @@ pub async fn share_clip_link(
         .body(uguu_body)
         .send()
         .await
-        .map_err(|e| format!("Échec envoi lien vidéo: {e}"))?;
+        .map_err(|e| crate::tr!("Échec envoi lien vidéo: {e}", "Uploading the video failed: {e}"))?;
 
     if !resp.status().is_success() {
-        return Err(format!("Serveur de partage HTTP {}", resp.status()));
+        return Err(crate::tr!("Serveur de partage HTTP {}", "Sharing server HTTP {}", resp.status()));
     }
     let json: serde_json::Value = resp
         .json()
         .await
-        .map_err(|e| format!("Réponse partage invalide: {e}"))?;
+        .map_err(|e| crate::tr!("Réponse partage invalide: {e}", "Invalid response from the sharing server: {e}"))?;
     let url = json
         .get("files")
         .and_then(|f| f.get(0))
@@ -1926,7 +1995,7 @@ pub async fn share_clip_link(
         .and_then(|u| u.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| s.starts_with("http"))
-        .ok_or_else(|| "URL vidéo directe introuvable dans la réponse".to_string())?;
+        .ok_or_else(|| crate::tr!("URL vidéo directe introuvable dans la réponse", "No direct video URL in the response"))?;
 
     let res = ShareLinkResult {
         url: url.clone(),
@@ -1939,7 +2008,7 @@ pub async fn share_clip_link(
     overlay::show_overlay_notification(
         app,
         "share",
-        "Lien vidéo copié (3h)".to_string(),
+        crate::tr!("Lien vidéo copié (3h)", "Video link copied (3h)"),
         res.url.clone(),
     );
     Ok(res)
@@ -1951,18 +2020,18 @@ pub async fn send_capture_to_discord_webhook(app: &AppHandle, path: String) -> R
     if !(webhook.starts_with("https://discord.com/api/webhooks/")
         || webhook.starts_with("https://discordapp.com/api/webhooks/"))
     {
-        return Err(
-            "Configurez d'abord une URL Webhook Discord valide dans Paramètres → Système"
-                .to_string(),
-        );
+        return Err(crate::tr!(
+            "Configurez d'abord une URL Webhook Discord valide dans Paramètres → Système",
+            "First set a valid Discord webhook URL in Settings → System"
+        ));
     }
 
     let base = captures_dir(app)?;
     let target = PathBuf::from(&path);
-    let canon_base = fs::canonicalize(&base).map_err(|e| format!("Erreur dossier: {e}"))?;
-    let canon_target = fs::canonicalize(&target).map_err(|e| format!("Fichier introuvable: {e}"))?;
+    let canon_base = fs::canonicalize(&base).map_err(|e| crate::tr!("Erreur dossier: {e}", "Folder error: {e}"))?;
+    let canon_target = fs::canonicalize(&target).map_err(|e| crate::tr!("Fichier introuvable: {e}", "File not found: {e}"))?;
     if !canon_target.starts_with(&canon_base) {
-        return Err("Chemin de capture invalide".to_string());
+        return Err(crate::tr!("Chemin de capture invalide", "Invalid capture path"));
     }
 
     let filename = canon_target
@@ -2036,12 +2105,12 @@ pub async fn send_capture_to_discord_webhook(app: &AppHandle, path: String) -> R
 
         if encoded {
             temp_file = Some(tmp.clone());
-            fs::read(&tmp).map_err(|e| format!("Lecture temporaire impossible: {e}"))?
+            fs::read(&tmp).map_err(|e| crate::tr!("Lecture temporaire impossible: {e}", "Can't read the temporary file: {e}"))?
         } else {
-            fs::read(&canon_target).map_err(|e| format!("Lecture impossible: {e}"))?
+            fs::read(&canon_target).map_err(|e| crate::tr!("Lecture impossible: {e}", "Can't read the file: {e}"))?
         }
     } else {
-        fs::read(&canon_target).map_err(|e| format!("Lecture impossible: {e}"))?
+        fs::read(&canon_target).map_err(|e| crate::tr!("Lecture impossible: {e}", "Can't read the file: {e}"))?
     };
 
     if let Some(tmp) = temp_file {
@@ -2049,7 +2118,7 @@ pub async fn send_capture_to_discord_webhook(app: &AppHandle, path: String) -> R
     }
 
     if upload_bytes.len() > 24 * 1024 * 1024 {
-        return Err("Fichier trop volumineux pour le Webhook Discord".to_string());
+        return Err(crate::tr!("Fichier trop volumineux pour le Webhook Discord", "File too large for the Discord webhook"));
     }
 
     let content_text = match (
@@ -2061,7 +2130,7 @@ pub async fn send_capture_to_discord_webhook(app: &AppHandle, path: String) -> R
         (_, Some(game), Some(trig)) => format!("**{game}** · {trig}"),
         (_, Some(game), None) => format!("**{game}**"),
         (Some(title), None, _) => format!("**{title}**"),
-        _ => "Capture partagée".to_string(),
+        _ => crate::tr!("Capture partagée", "Capture shared"),
     };
 
     let payload_json = serde_json::json!({ "content": content_text }).to_string();
@@ -2091,7 +2160,7 @@ pub async fn send_capture_to_discord_webhook(app: &AppHandle, path: String) -> R
     }
     let client = builder
         .build()
-        .map_err(|e| format!("Client HTTP invalide: {e}"))?;
+        .map_err(|e| crate::tr!("Client HTTP invalide: {e}", "HTTP client error: {e}"))?;
 
     let resp = client
         .post(&webhook)
@@ -2102,7 +2171,7 @@ pub async fn send_capture_to_discord_webhook(app: &AppHandle, path: String) -> R
         .body(body)
         .send()
         .await
-        .map_err(|e| format!("Échec envoi Discord: {e}"))?;
+        .map_err(|e| crate::tr!("Échec envoi Discord: {e}", "Sending to Discord failed: {e}"))?;
 
     if !resp.status().is_success() {
         return Err(format!("Webhook Discord HTTP {}", resp.status()));
@@ -2111,22 +2180,22 @@ pub async fn send_capture_to_discord_webhook(app: &AppHandle, path: String) -> R
     overlay::show_overlay_notification(
         app,
         "share",
-        "Envoyé sur Discord".to_string(),
+        crate::tr!("Envoyé sur Discord", "Sent to Discord"),
         meta_entry
             .and_then(|m| m.game_name.clone())
             .unwrap_or(filename),
     );
-    Ok("Envoyé sur Discord".to_string())
+    Ok(crate::tr!("Envoyé sur Discord", "Sent to Discord"))
 }
 
 /// Copies the actual video/image file onto the Windows file-drop clipboard (direct Ctrl+V in Discord).
 pub fn copy_capture_to_clipboard(app: &AppHandle, path: String) -> Result<(), String> {
     let base = captures_dir(app)?;
     let target = PathBuf::from(&path);
-    let canon_base = fs::canonicalize(&base).map_err(|e| format!("Erreur dossier: {e}"))?;
-    let canon_target = fs::canonicalize(&target).map_err(|e| format!("Fichier introuvable: {e}"))?;
+    let canon_base = fs::canonicalize(&base).map_err(|e| crate::tr!("Erreur dossier: {e}", "Folder error: {e}"))?;
+    let canon_target = fs::canonicalize(&target).map_err(|e| crate::tr!("Fichier introuvable: {e}", "File not found: {e}"))?;
     if !canon_target.starts_with(&canon_base) {
-        return Err("Chemin de capture invalide".to_string());
+        return Err(crate::tr!("Chemin de capture invalide", "Invalid capture path"));
     }
 
     let raw = canon_target.to_string_lossy().to_string();
@@ -2148,10 +2217,10 @@ pub fn copy_capture_to_clipboard(app: &AppHandle, path: String) -> Result<(), St
             .stderr(Stdio::null())
             .no_window()
             .status()
-            .map_err(|e| format!("Erreur presse-papiers: {e}"))?;
+            .map_err(|e| crate::tr!("Erreur presse-papiers: {e}", "Clipboard error: {e}"))?;
 
         if !status.success() {
-            return Err("Impossible de copier le fichier dans le presse-papiers".to_string());
+            return Err(crate::tr!("Impossible de copier le fichier dans le presse-papiers", "Couldn't copy the file to the clipboard"));
         }
         Ok(())
     }
@@ -2191,7 +2260,7 @@ pub fn rename_capture(
 pub fn take_screenshot(app: &AppHandle) -> Result<CaptureItem, String> {
     // macOS and Linux use native screenshot tools; Linux falls back to ffmpeg on its own
     if cfg!(target_os = "windows") && !is_ffmpeg_available() {
-        return Err("FFmpeg introuvable dans le PATH système".to_string());
+        return Err(crate::tr!("FFmpeg introuvable dans le PATH système", "FFmpeg was not found in the system PATH"));
     }
 
     let cap_cfg = load_settings(app).capture;
@@ -2228,10 +2297,10 @@ pub fn take_screenshot(app: &AppHandle) -> Result<CaptureItem, String> {
             .stderr(Stdio::null())
             .no_window()
             .status()
-            .map_err(|e| format!("Erreur FFmpeg screenshot: {e}"))?;
+            .map_err(|e| crate::tr!("Erreur FFmpeg screenshot: {e}", "FFmpeg screenshot error: {e}"))?;
 
         if !status.success() || !out_path.exists() {
-            return Err("Échec de la capture d'écran".to_string());
+            return Err(crate::tr!("Échec de la capture d'écran", "Screenshot failed"));
         }
     }
 
@@ -2248,7 +2317,7 @@ pub fn take_screenshot(app: &AppHandle) -> Result<CaptureItem, String> {
             .status()
             .map_err(|e| format!("screencapture error: {e}"))?;
         if !status.success() || !out_path.exists() {
-            return Err("Échec de la capture d'écran".to_string());
+            return Err(crate::tr!("Échec de la capture d'écran", "Screenshot failed"));
         }
     }
 
@@ -2303,18 +2372,18 @@ pub fn take_screenshot(app: &AppHandle) -> Result<CaptureItem, String> {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()
-                .map_err(|e| format!("Erreur FFmpeg screenshot: {e}"))?;
+                .map_err(|e| crate::tr!("Erreur FFmpeg screenshot: {e}", "FFmpeg screenshot error: {e}"))?;
             ok = status.success() && out_path.exists();
         }
         if !ok {
-            return Err("Échec de la capture d'écran".to_string());
+            return Err(crate::tr!("Échec de la capture d'écran", "Screenshot failed"));
         }
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
         let _ = draw_mouse;
-        return Err("Capture d'écran non supportée sur cette plateforme".to_string());
+        return Err(crate::tr!("Capture d'écran non supportée sur cette plateforme", "Screenshots are not supported on this platform"));
     }
 
     let game_name = detect_active_game_name(app);
@@ -2414,11 +2483,11 @@ pub fn list_captures(app: &AppHandle) -> Vec<CaptureItem> {
 pub fn delete_capture(app: &AppHandle, path: String) -> Result<(), String> {
     let base = captures_dir(app)?;
     let target = PathBuf::from(&path);
-    let canon_base = fs::canonicalize(&base).map_err(|e| format!("Erreur dossier: {e}"))?;
-    let canon_target = fs::canonicalize(&target).map_err(|e| format!("Fichier introuvable: {e}"))?;
+    let canon_base = fs::canonicalize(&base).map_err(|e| crate::tr!("Erreur dossier: {e}", "Folder error: {e}"))?;
+    let canon_target = fs::canonicalize(&target).map_err(|e| crate::tr!("Fichier introuvable: {e}", "File not found: {e}"))?;
 
     if !canon_target.starts_with(&canon_base) {
-        return Err("Chemin de capture invalide".to_string());
+        return Err(crate::tr!("Chemin de capture invalide", "Invalid capture path"));
     }
     let fname = canon_target
         .file_name()
@@ -2444,12 +2513,12 @@ pub fn sync_global_shortcuts(app: &AppHandle, settings: &CaptureSettings) -> Res
     let bm_str = settings.bookmark_hotkey.trim();
 
     if !clip_str.is_empty() && clip_str.eq_ignore_ascii_case(screen_str) {
-        return Err("Les raccourcis Clip et Screenshot doivent être différents".to_string());
+        return Err(crate::tr!("Les raccourcis Clip et Screenshot doivent être différents", "The Clip and Screenshot hotkeys must be different"));
     }
     if !bm_str.is_empty()
         && (bm_str.eq_ignore_ascii_case(clip_str) || bm_str.eq_ignore_ascii_case(screen_str))
     {
-        return Err("Le raccourci Marqueur doit être différent de Clip et Screenshot".to_string());
+        return Err(crate::tr!("Le raccourci Marqueur doit être différent de Clip et Screenshot", "The Bookmark hotkey must differ from Clip and Screenshot"));
     }
 
     let register_opt = |raw: &str, label: &str| -> Result<Option<Shortcut>, String> {
@@ -2457,9 +2526,9 @@ pub fn sync_global_shortcuts(app: &AppHandle, settings: &CaptureSettings) -> Res
             return Ok(None);
         }
         let sc = Shortcut::from_str(raw)
-            .map_err(|_| format!("Raccourci {label} invalide: {raw}"))?;
+            .map_err(|_| crate::tr!("Raccourci {label} invalide: {raw}", "Invalid {label} hotkey: {raw}"))?;
         gs.register(sc)
-            .map_err(|e| format!("Impossible d'enregistrer {raw}: {e}"))?;
+            .map_err(|e| crate::tr!("Impossible d'enregistrer {raw}: {e}", "Couldn't register {raw}: {e}"))?;
         Ok(Some(sc))
     };
 
@@ -2471,7 +2540,7 @@ pub fn sync_global_shortcuts(app: &AppHandle, settings: &CaptureSettings) -> Res
             return Err(e);
         }
     };
-    let bookmark_shortcut = match register_opt(bm_str, "Marqueur") {
+    let bookmark_shortcut = match register_opt(bm_str, &crate::tr!("Marqueur", "Bookmark")) {
         Ok(v) => v,
         Err(e) => {
             let _ = gs.unregister_all();
@@ -2504,11 +2573,11 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut) {
     std::thread::spawn(move || {
         let sound = load_settings(&app_handle).capture.sound_feedback;
         if is_bookmark {
-            add_timeline_bookmark(&app_handle, Some("Marqueur F10".to_string()), "bookmark");
+            add_timeline_bookmark(&app_handle, Some(crate::tr!("Marqueur F10", "F10 bookmark")), "bookmark");
             let _ = app_handle.emit(
                 "capture-notice",
                 CaptureNoticePayload {
-                    message: "Marqueur posé sur le replay".to_string(),
+                    message: crate::tr!("Marqueur posé sur le replay", "Bookmark placed on the replay"),
                     kind: "screenshot".to_string(),
                     play_sound: sound,
                 },
@@ -2519,7 +2588,7 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut) {
                     overlay::show_overlay_notification(
                         &app_handle,
                         "clip",
-                        "Clip sauvegardé".to_string(),
+                        crate::tr!("Clip sauvegardé", "Clip saved"),
                         item.game_name
                             .clone()
                             .unwrap_or_else(|| item.filename.clone()),
@@ -2528,7 +2597,7 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut) {
                     let _ = app_handle.emit(
                         "capture-notice",
                         CaptureNoticePayload {
-                            message: "Clip sauvegardé".to_string(),
+                            message: crate::tr!("Clip sauvegardé", "Clip saved"),
                             kind: "clip".to_string(),
                             play_sound: sound,
                         },
@@ -2551,7 +2620,7 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut) {
                     overlay::show_overlay_notification(
                         &app_handle,
                         "screenshot",
-                        "Screenshot enregistré".to_string(),
+                        crate::tr!("Screenshot enregistré", "Screenshot saved"),
                         item.game_name
                             .clone()
                             .unwrap_or_else(|| item.filename.clone()),
@@ -2560,7 +2629,7 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut) {
                     let _ = app_handle.emit(
                         "capture-notice",
                         CaptureNoticePayload {
-                            message: "Screenshot enregistré".to_string(),
+                            message: crate::tr!("Screenshot enregistré", "Screenshot saved"),
                             kind: "screenshot".to_string(),
                             play_sound: sound,
                         },
