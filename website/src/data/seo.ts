@@ -1,12 +1,36 @@
-import { BLOG_ARTICLES, getArticleById, type ArticleId } from "./kuroBlog";
+import { BLOG_ARTICLES, getArticleById, type ArticleId, type BlogArticle } from "./kuroBlog";
+import {
+  BLOG_TAGS,
+  getArticleTags,
+  getArticlesForTag,
+  getTagById,
+  type TagId,
+} from "./blogTags";
+import { HOME_FAQ } from "./faq";
 import { KURO_LINKS } from "./kuroData";
 
-export const SITE_ORIGIN = "https://blasteur1916.github.io";
-export const BASE_PATH = "/kuro-launcher/";
+/**
+ * Canonical origin. Every build (Cloudflare or the GitHub Pages mirror) points
+ * search engines to this domain so the two copies never compete.
+ */
+export const SITE_ORIGIN: string = (
+  import.meta.env.VITE_SITE_ORIGIN || "https://kurolauncher.xyz"
+).replace(/\/+$/, "");
+/** Path the current build is served under (`/` on Cloudflare, `/kuro-launcher/` on GitHub Pages). */
+export const BASE_PATH: string = import.meta.env.BASE_URL || "/kuro-launcher/";
+
+export const SITE_NAME = "Kuro";
+export const SOFTWARE_VERSION = "2.0.0";
+
+/** Absolute canonical URL for a root-relative path ("" = home). */
+export function absoluteUrl(path = ""): string {
+  return `${SITE_ORIGIN}/${path.replace(/^\/+/, "")}`;
+}
 
 export type RouteView =
   | { kind: "home" }
   | { kind: "blog" }
+  | { kind: "tag"; tag: TagId }
   | { kind: "article"; id: ArticleId };
 
 export function getBasePrefix(): string {
@@ -21,6 +45,10 @@ export function getHomeHref(hash?: string): string {
 
 export function getBlogHref(): string {
   return `${getBasePrefix()}blog/`;
+}
+
+export function getTagHref(tag: TagId): string {
+  return `${getBasePrefix()}blog/tag/${tag}/`;
 }
 
 export function getArticleHref(id: ArticleId): string {
@@ -41,6 +69,10 @@ export function parseRoutePath(pathname: string): RouteView {
 
   if (!rel) return { kind: "home" };
   if (rel === "blog") return { kind: "blog" };
+  if (rel.startsWith("blog/tag/")) {
+    const tag = getTagById(rel.slice("blog/tag/".length) as TagId);
+    return tag ? { kind: "tag", tag: tag.id } : { kind: "blog" };
+  }
   if (rel.startsWith("blog/")) {
     const slug = rel.slice("blog/".length);
     const match = BLOG_ARTICLES.find((a) => a.id === slug);
@@ -57,66 +89,202 @@ export interface PageSeo {
   canonical: string;
   ogType: "website" | "article";
   ogImage: string;
+  ogImageAlt: string;
+  ogImageWidth?: number;
+  ogImageHeight?: number;
+  keywords: string[];
+  article?: {
+    publishedTime: string;
+    modifiedTime: string;
+    section: string;
+    tags: string[];
+  };
   jsonLd: Record<string, unknown>;
 }
 
-const PUBLISHER_ORG = {
+const COVER_IMAGE = {
+  url: absoluteUrl("kuro-cover.png"),
+  alt: "Kuro Desktop, the free all-in-one PC game launcher",
+  width: 1024,
+  height: 576,
+};
+
+const ORG_ID = absoluteUrl("#organization");
+const WEBSITE_ID = absoluteUrl("#website");
+const SOFTWARE_ID = absoluteUrl("#software");
+const BLOG_ID = absoluteUrl("blog/#blog");
+
+const ORGANIZATION = {
   "@type": "Organization",
-  "@id": `${SITE_ORIGIN}${BASE_PATH}#organization`,
-  name: "Kuro",
-  url: `${SITE_ORIGIN}${BASE_PATH}`,
+  "@id": ORG_ID,
+  name: SITE_NAME,
+  alternateName: ["Kuro Launcher", "Kuro Desktop"],
+  url: absoluteUrl(),
   logo: {
     "@type": "ImageObject",
-    url: `${SITE_ORIGIN}${BASE_PATH}kuro-logo.png`,
+    url: absoluteUrl("kuro-logo.png"),
     width: 1024,
     height: 1024,
   },
-  sameAs: [KURO_LINKS.github, KURO_LINKS.discord],
+  sameAs: [KURO_LINKS.github, KURO_LINKS.discord, KURO_LINKS.kofi],
 };
+
+const WEBSITE = {
+  "@type": "WebSite",
+  "@id": WEBSITE_ID,
+  url: absoluteUrl(),
+  name: SITE_NAME,
+  alternateName: ["Kuro Launcher", "Kuro Desktop", "kurolauncher.xyz"],
+  description:
+    "Kuro is a free all-in-one PC game launcher for Windows, macOS and Linux with auto-clips, GPU instant replay and FPS boost.",
+  inLanguage: "en",
+  publisher: { "@id": ORG_ID },
+};
+
+const SOFTWARE_APP = {
+  "@type": "SoftwareApplication",
+  "@id": SOFTWARE_ID,
+  name: "Kuro Desktop",
+  alternateName: "Kuro Launcher",
+  applicationCategory: "GameApplication",
+  applicationSubCategory: "Game launcher",
+  operatingSystem: "Windows 10, Windows 11, macOS, Linux",
+  softwareVersion: SOFTWARE_VERSION,
+  isAccessibleForFree: true,
+  license: "https://polyformproject.org/licenses/noncommercial/1.0.0/",
+  description:
+    "Free, lightweight PC game launcher built with Tauri v2 (Rust) for Windows, macOS and Linux: every store in one library, Medal-style auto-clips, zero-copy GPU instant replay, Kuro Boost, playtime stats and Discord Rich Presence.",
+  featureList: [
+    "Unified library: Steam, Epic Games, Riot Games, Battle.net, Ubisoft Connect, EA App, GOG, Xbox / Microsoft Store, Rockstar Games Launcher, RecompLauncher, Prism Launcher and local .exe games",
+    "Automatic clips: VALORANT kill feed, Counter-Strike 2, Dota 2 and League of Legends multi-kills",
+    "Zero-copy GPU instant replay (NVENC, AMF, Quick Sync)",
+    "Kuro Boost: dedicated GPU, high-performance power plan, background apps held back",
+    "Playtime stats, activity heatmap and monthly Wrapped",
+    "Discord Rich Presence and live Steam friends",
+    "Signed silent auto-updates",
+  ],
+  keywords:
+    "game launcher, all-in-one game launcher, free game launcher, PC game library, auto clips, instant replay, FPS boost, Steam, Epic Games, VALORANT, Linux game launcher",
+  url: absoluteUrl(),
+  downloadUrl: KURO_LINKS.release,
+  installUrl: KURO_LINKS.release,
+  image: COVER_IMAGE.url,
+  screenshot: [
+    absoluteUrl("screenshots/kuro-hero.png"),
+    absoluteUrl("screenshots/kuro-library.png"),
+    absoluteUrl("screenshots/kuro-replay.png"),
+    absoluteUrl("screenshots/kuro-boost.png"),
+  ],
+  offers: {
+    "@type": "Offer",
+    price: "0",
+    priceCurrency: "USD",
+    availability: "https://schema.org/InStock",
+  },
+  author: { "@id": ORG_ID },
+  publisher: { "@id": ORG_ID },
+};
+
+const HOME_KEYWORDS = [
+  "game launcher",
+  "all-in-one game launcher",
+  "free PC game launcher",
+  "Steam Epic launcher",
+  "auto clips",
+  "instant replay",
+  "FPS boost",
+  "Linux game launcher",
+  "Playnite alternative",
+  "GOG Galaxy alternative",
+  "Medal alternative",
+];
+
+type Crumb = { name: string; url: string };
+
+function breadcrumb(id: string, crumbs: Crumb[]) {
+  return {
+    "@type": "BreadcrumbList",
+    "@id": id,
+    itemListElement: crumbs.map((c, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      name: c.name,
+      item: c.url,
+    })),
+  };
+}
+
+function articleImage(article: BlogArticle): { url: string; alt: string } {
+  if (article.mediaType === "screenshot" && article.screenshotSrc) {
+    // Social networks handle PNG best: point og:image at the PNG twin of the WebP shown on page
+    const file = article.screenshotSrc
+      .slice(article.screenshotSrc.indexOf("screenshots/"))
+      .replace(/\.webp$/, ".png");
+    return { url: absoluteUrl(file), alt: article.title };
+  }
+  return { url: COVER_IMAGE.url, alt: COVER_IMAGE.alt };
+}
+
+function wordCount(markdown: string): number {
+  return markdown
+    .replace(/[`*#>|_-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean).length;
+}
+
+function trimDescription(text: string): string {
+  return text.length > 158 ? `${text.slice(0, 155).replace(/\s+\S*$/, "")}...` : text;
+}
+
+export function latestArticleDate(): string {
+  return BLOG_ARTICLES.map((a) => a.dateIso).sort().reverse()[0] ?? "2026-12-10";
+}
+
+function articleSummaryNode(a: BlogArticle) {
+  return {
+    "@type": "BlogPosting",
+    "@id": `${absoluteUrl(`blog/${a.id}/`)}#article`,
+    headline: a.title,
+    url: absoluteUrl(`blog/${a.id}/`),
+    datePublished: a.dateIso,
+  };
+}
 
 export function getPageSeo(route: RouteView): PageSeo {
   if (route.kind === "home") {
-    const canonical = `${SITE_ORIGIN}${BASE_PATH}`;
+    const canonical = absoluteUrl();
     return {
       routePath: "/",
-      title: "Kuro — Free PC Game Launcher for Windows, macOS & Linux with Auto-Clips",
+      title: "Kuro — Free All-in-One PC Game Launcher with Auto-Clips",
       description:
-        "One launcher for Steam, Epic, Riot, Battle.net, Ubisoft, EA, GOG, Xbox, Rockstar & RecompLauncher: Medal-style auto-clips, zero-copy GPU replay, game boost, silent updates.",
+        "Every game from Steam, Epic, Riot, Battle.net, Xbox, GOG, EA & Ubisoft in one free launcher for Windows, macOS & Linux, with auto-clips, GPU replay & FPS boost.",
       canonical,
       ogType: "website",
-      ogImage: `${SITE_ORIGIN}${BASE_PATH}kuro-cover.png`,
+      ogImage: COVER_IMAGE.url,
+      ogImageAlt: COVER_IMAGE.alt,
+      ogImageWidth: COVER_IMAGE.width,
+      ogImageHeight: COVER_IMAGE.height,
+      keywords: HOME_KEYWORDS,
       jsonLd: {
         "@context": "https://schema.org",
         "@graph": [
-          PUBLISHER_ORG,
+          ORGANIZATION,
+          WEBSITE,
+          SOFTWARE_APP,
           {
-            "@type": "SoftwareApplication",
-            "@id": `${canonical}#software`,
-            name: "Kuro Desktop",
-            applicationCategory: "GameApplication",
-            operatingSystem: "Windows 10, Windows 11, macOS, Linux",
-            softwareVersion: "2.0.0",
-            license: "https://polyformproject.org/licenses/noncommercial/1.0.0/",
-            featureList: [
-              "Unified library: Steam, Epic Games, Riot, Battle.net, Ubisoft Connect, EA App, GOG, Xbox, Rockstar Games Launcher, RecompLauncher, Prism Launcher",
-              "Medal-style auto-clips: VALORANT kill feed, CS2, Dota 2 and League of Legends kill chains",
-              "Zero-copy GPU instant replay (NVENC, AMF, Quick Sync)",
-              "Game boost: dedicated GPU, power mode, background apps held back",
-              "Silent signed auto-updates",
-              "Playtime stats, Wrapped and Discord Rich Presence",
-            ],
-            description:
-              "Free, lightweight PC game launcher built with Tauri v2 (Rust) and React for Windows, macOS and Linux: every store in one library, Medal-style auto-clips, zero-copy GPU instant replay, game boost and silent updates.",
+            "@type": ["WebPage", "FAQPage"],
+            "@id": `${canonical}#webpage`,
             url: canonical,
-            downloadUrl: KURO_LINKS.release,
-            image: `${SITE_ORIGIN}${BASE_PATH}kuro-cover.png`,
-            screenshot: `${SITE_ORIGIN}${BASE_PATH}screenshots/kuro-hero.png`,
-            offers: {
-              "@type": "Offer",
-              price: "0",
-              priceCurrency: "USD",
-            },
-            publisher: { "@id": `${SITE_ORIGIN}${BASE_PATH}#organization` },
+            name: "Kuro — Free All-in-One PC Game Launcher with Auto-Clips",
+            isPartOf: { "@id": WEBSITE_ID },
+            about: { "@id": SOFTWARE_ID },
+            primaryImageOfPage: { "@type": "ImageObject", url: COVER_IMAGE.url },
+            inLanguage: "en",
+            mainEntity: HOME_FAQ.map((f) => ({
+              "@type": "Question",
+              name: f.question,
+              acceptedAnswer: { "@type": "Answer", text: f.answer },
+            })),
           },
         ],
       },
@@ -124,114 +292,166 @@ export function getPageSeo(route: RouteView): PageSeo {
   }
 
   if (route.kind === "blog") {
-    const canonical = `${SITE_ORIGIN}${BASE_PATH}blog/`;
+    const canonical = absoluteUrl("blog/");
     return {
       routePath: "/blog/",
-      title: "Kuro Blog — Auto-Clips, GPU Replay, Game Boost & Launcher Guides",
+      title: "Kuro Blog — Game Launcher Guides, Auto-Clips & FPS Tips",
       description:
-        "Guides for Kuro: VALORANT auto-clips, zero-copy GPU replay, what really boosts FPS on a gaming laptop, Rockstar & RecompLauncher support, Linux and macOS.",
+        "Guides for Kuro: VALORANT and CS2 auto-clips, zero-copy GPU replay, what really boosts FPS on a gaming laptop, every launcher supported, Linux and macOS.",
       canonical,
       ogType: "website",
-      ogImage: `${SITE_ORIGIN}${BASE_PATH}kuro-cover.png`,
+      ogImage: COVER_IMAGE.url,
+      ogImageAlt: COVER_IMAGE.alt,
+      ogImageWidth: COVER_IMAGE.width,
+      ogImageHeight: COVER_IMAGE.height,
+      keywords: ["Kuro blog", "game launcher guide", ...BLOG_TAGS.map((t) => t.label)],
       jsonLd: {
         "@context": "https://schema.org",
         "@graph": [
-          PUBLISHER_ORG,
+          ORGANIZATION,
+          WEBSITE,
           {
-            "@type": "CollectionPage",
+            "@type": "Blog",
+            "@id": BLOG_ID,
             name: "Kuro Blog",
             url: canonical,
-            description:
-              "Guides and architecture notes for Kuro Desktop PC game launcher.",
+            description: "Guides and engineering notes for the Kuro PC game launcher.",
+            publisher: { "@id": ORG_ID },
             inLanguage: "en",
+            blogPost: BLOG_ARTICLES.map(articleSummaryNode),
           },
           {
-            "@type": "BreadcrumbList",
-            itemListElement: [
-              {
-                "@type": "ListItem",
-                position: 1,
-                name: "Home",
-                item: `${SITE_ORIGIN}${BASE_PATH}`,
-              },
-              {
-                "@type": "ListItem",
-                position: 2,
-                name: "Blog",
-                item: canonical,
-              },
-            ],
+            "@type": "CollectionPage",
+            "@id": `${canonical}#webpage`,
+            url: canonical,
+            name: "Kuro Blog",
+            isPartOf: { "@id": WEBSITE_ID },
+            mainEntity: { "@id": BLOG_ID },
+            breadcrumb: { "@id": `${canonical}#breadcrumb` },
+            inLanguage: "en",
           },
+          breadcrumb(`${canonical}#breadcrumb`, [
+            { name: "Home", url: absoluteUrl() },
+            { name: "Blog", url: canonical },
+          ]),
+        ],
+      },
+    };
+  }
+
+  if (route.kind === "tag") {
+    const tag = getTagById(route.tag) ?? BLOG_TAGS[0];
+    const canonical = absoluteUrl(`blog/tag/${tag.id}/`);
+    const articles = getArticlesForTag(tag.id).map((id) => getArticleById(id));
+    return {
+      routePath: `/blog/tag/${tag.id}/`,
+      title: `${tag.heading} | Kuro Blog`,
+      description: trimDescription(tag.description),
+      canonical,
+      ogType: "website",
+      ogImage: COVER_IMAGE.url,
+      ogImageAlt: COVER_IMAGE.alt,
+      ogImageWidth: COVER_IMAGE.width,
+      ogImageHeight: COVER_IMAGE.height,
+      keywords: [tag.label, `${tag.label} Kuro`, "game launcher"],
+      jsonLd: {
+        "@context": "https://schema.org",
+        "@graph": [
+          ORGANIZATION,
+          WEBSITE,
+          {
+            "@type": "CollectionPage",
+            "@id": `${canonical}#webpage`,
+            url: canonical,
+            name: tag.heading,
+            description: tag.description,
+            isPartOf: { "@id": WEBSITE_ID },
+            breadcrumb: { "@id": `${canonical}#breadcrumb` },
+            inLanguage: "en",
+            mainEntity: {
+              "@type": "ItemList",
+              numberOfItems: articles.length,
+              itemListElement: articles.map((a, i) => ({
+                "@type": "ListItem",
+                position: i + 1,
+                url: absoluteUrl(`blog/${a.id}/`),
+                name: a.title,
+              })),
+            },
+          },
+          breadcrumb(`${canonical}#breadcrumb`, [
+            { name: "Home", url: absoluteUrl() },
+            { name: "Blog", url: absoluteUrl("blog/") },
+            { name: tag.label, url: canonical },
+          ]),
         ],
       },
     };
   }
 
   const article = getArticleById(route.id);
-  const canonical = `${SITE_ORIGIN}${BASE_PATH}blog/${article.id}/`;
-  const rawImage = article.mediaType === "screenshot" && article.screenshotSrc
-    ? article.screenshotSrc.replace(import.meta.env.BASE_URL || BASE_PATH, "")
-    : "kuro-cover.png";
-  const cleanRelImg = rawImage.replace(/^\/+/, "");
-  const ogImage = `${SITE_ORIGIN}${BASE_PATH}${cleanRelImg}`;
+  const canonical = absoluteUrl(`blog/${article.id}/`);
+  const image = articleImage(article);
+  const tags = getArticleTags(article.id);
+  const section = article.categoryLabel.split("·")[0].trim();
 
   return {
     routePath: `/blog/${article.id}/`,
-    title: `${article.title} — Kuro`,
-    description:
-      article.summary.length > 155
-        ? `${article.summary.slice(0, 152)}...`
-        : article.summary,
+    title: `${article.title} | Kuro`,
+    description: trimDescription(article.summary),
     canonical,
     ogType: "article",
-    ogImage,
+    ogImage: image.url,
+    ogImageAlt: image.alt,
+    ...(image.url === COVER_IMAGE.url
+      ? { ogImageWidth: COVER_IMAGE.width, ogImageHeight: COVER_IMAGE.height }
+      : {}),
+    keywords: tags.map((t) => t.label),
+    article: {
+      publishedTime: article.dateIso,
+      modifiedTime: article.dateIso,
+      section,
+      tags: tags.map((t) => t.label),
+    },
     jsonLd: {
       "@context": "https://schema.org",
       "@graph": [
-        PUBLISHER_ORG,
+        ORGANIZATION,
+        WEBSITE,
         {
           "@type": "BlogPosting",
+          "@id": `${canonical}#article`,
           headline: article.title,
           description: article.summary,
-          image: ogImage,
+          image: { "@type": "ImageObject", url: image.url },
           datePublished: article.dateIso,
           dateModified: article.dateIso,
           inLanguage: "en",
-          author: {
-            "@type": "Organization",
-            name: "Kuro",
-            url: `${SITE_ORIGIN}${BASE_PATH}`,
-          },
-          publisher: { "@id": `${SITE_ORIGIN}${BASE_PATH}#organization` },
-          mainEntityOfPage: {
-            "@type": "WebPage",
-            "@id": canonical,
-          },
+          articleSection: section,
+          keywords: tags.map((t) => t.label).join(", "),
+          wordCount: wordCount(article.markdown),
+          author: { "@id": ORG_ID },
+          publisher: { "@id": ORG_ID },
+          isPartOf: { "@id": BLOG_ID },
+          about: { "@id": SOFTWARE_ID },
+          mainEntityOfPage: { "@id": `${canonical}#webpage` },
         },
         {
-          "@type": "BreadcrumbList",
-          itemListElement: [
-            {
-              "@type": "ListItem",
-              position: 1,
-              name: "Home",
-              item: `${SITE_ORIGIN}${BASE_PATH}`,
-            },
-            {
-              "@type": "ListItem",
-              position: 2,
-              name: "Blog",
-              item: `${SITE_ORIGIN}${BASE_PATH}blog/`,
-            },
-            {
-              "@type": "ListItem",
-              position: 3,
-              name: article.title,
-              item: canonical,
-            },
-          ],
+          "@type": "WebPage",
+          "@id": `${canonical}#webpage`,
+          url: canonical,
+          name: article.title,
+          isPartOf: { "@id": WEBSITE_ID },
+          breadcrumb: { "@id": `${canonical}#breadcrumb` },
+          inLanguage: "en",
         },
+        breadcrumb(`${canonical}#breadcrumb`, [
+          { name: "Home", url: absoluteUrl() },
+          { name: "Blog", url: absoluteUrl("blog/") },
+          { name: article.title, url: canonical },
+        ]),
       ],
     },
   };
 }
+

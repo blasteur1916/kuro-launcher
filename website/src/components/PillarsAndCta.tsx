@@ -146,7 +146,7 @@ export function PillarsAndCta({
                 className="inline-flex items-center gap-2.5 text-[20px] font-semibold tracking-[-0.035em] text-[#f5f5f5] hover:opacity-75 transition-opacity"
               >
                 <img
-                  src={`${import.meta.env.BASE_URL}kuro-logo.png`}
+                  src={`${import.meta.env.BASE_URL}kuro-logo-96.webp`}
                   alt="Kuro logo"
                   width={36}
                   height={36}

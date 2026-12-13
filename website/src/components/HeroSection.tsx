@@ -254,7 +254,7 @@ export function HeroSection({
             type="button"
             onClick={() =>
               onOpenLightbox({
-                src: `${import.meta.env.BASE_URL}screenshots/kuro-hero.png`,
+                src: `${import.meta.env.BASE_URL}screenshots/kuro-hero.webp`,
                 alt: "Kuro Desktop home screen featuring ELDEN RING",
                 caption:
                   "Kuro Desktop — Home screen, HD artwork slideshow, favorites bar, and active Kuro Boost",
@@ -264,8 +264,8 @@ export function HeroSection({
             style={{ background: palette.studioMesh }}
           >
             <img
-              src={`${import.meta.env.BASE_URL}screenshots/kuro-hero.png`}
-              alt="Kuro Desktop home screen screenshot"
+              src={`${import.meta.env.BASE_URL}screenshots/kuro-hero.webp`}
+              alt="Kuro Desktop game launcher home screen with ELDEN RING artwork, favorites bar and Kuro Boost"
               width={1360}
               height={820}
               {...({ fetchpriority: "high" } as Record<string, string>)}

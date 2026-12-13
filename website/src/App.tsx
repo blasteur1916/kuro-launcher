@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { PALETTES, type PaletteId } from "./data/kuroData";
 import type { ArticleId } from "./data/kuroBlog";
+import type { TagId } from "./data/blogTags";
 import {
   getArticleHref,
   getBlogHref,
   getHomeHref,
   getPageSeo,
+  getTagHref,
   parseRoutePath,
   type RouteView,
 } from "./data/seo";
@@ -19,10 +21,12 @@ import { DownloadModal } from "./components/DownloadModal";
 import { ImageLightbox, type LightboxImage } from "./components/ImageLightbox";
 import { BlogPage } from "./components/BlogPage";
 import { ArticlePage } from "./components/ArticlePage";
+import { FaqSection } from "./components/FaqSection";
 
 type AppView =
   | { kind: "home" }
   | { kind: "blog" }
+  | { kind: "tag"; tag: TagId }
   | { kind: "article"; id: ArticleId; from: "home" | "blog" };
 
 function routeToAppView(route: RouteView): AppView {
@@ -48,7 +52,7 @@ export default function App({ initialPath }: { initialPath?: string }) {
   // Sync document head metadata on client route transitions
   useEffect(() => {
     const seo = getPageSeo(
-      view.kind === "article" ? { kind: "article", id: view.id } : { kind: view.kind }
+      view.kind === "article" ? { kind: "article", id: view.id } : view
     );
     document.title = seo.title;
 
@@ -93,6 +97,13 @@ export default function App({ initialPath }: { initialPath?: string }) {
     setView({ kind: "blog" });
   }, []);
 
+  const navigateToTag = useCallback((tag: TagId) => {
+    if (typeof window !== "undefined") {
+      window.history.pushState({}, "", getTagHref(tag));
+    }
+    setView({ kind: "tag", tag });
+  }, []);
+
   const navigateToArticle = useCallback((id: ArticleId, from: "home" | "blog") => {
     if (typeof window !== "undefined") {
       window.history.pushState({}, "", getArticleHref(id));
@@ -113,15 +124,19 @@ export default function App({ initialPath }: { initialPath?: string }) {
       <div className="min-h-[100dvh] w-full bg-[#1f1f1f] text-[#f5f5f5] relative">
         <Navbar
           palette={palette}
-          isBlogActive={view.kind === "blog" || view.kind === "article"}
+          isBlogActive={view.kind !== "home"}
           onOpenDownload={() => setDownloadOpen(true)}
           onOpenBlog={navigateToBlog}
           onNavigateHome={navigateToHome}
         />
 
-        {view.kind === "blog" && (
+        {(view.kind === "blog" || view.kind === "tag") && (
           <BlogPage
+            key={view.kind === "tag" ? view.tag : "all"}
             palette={palette}
+            tag={view.kind === "tag" ? view.tag : undefined}
+            onOpenBlog={navigateToBlog}
+            onSelectTag={navigateToTag}
             onSelectArticle={(id) => navigateToArticle(id, "blog")}
           />
         )}
@@ -133,6 +148,7 @@ export default function App({ initialPath }: { initialPath?: string }) {
             palette={palette}
             onBack={handleBackFromArticle}
             onOpenBlog={navigateToBlog}
+            onSelectTag={navigateToTag}
             onSelectArticle={(id) => navigateToArticle(id, view.from)}
           />
         )}
@@ -156,6 +172,8 @@ export default function App({ initialPath }: { initialPath?: string }) {
               onOpenArticle={(id) => navigateToArticle(id, "home")}
               onOpenBlog={navigateToBlog}
             />
+
+            <FaqSection palette={palette} />
 
             <PillarsAndCta
               palette={palette}
