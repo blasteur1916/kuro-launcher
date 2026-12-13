@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { BLOG_ARTICLES, getArticleById, type ArticleId } from "../data/kuroBlog";
 import type { PaletteConfig } from "../data/kuroData";
-import { getArticleHref, getBlogHref, getHomeHref } from "../data/seo";
+import { getArticleTags, getRelatedArticleIds, type TagId } from "../data/blogTags";
+import { getArticleHref, getBlogHref, getHomeHref, getTagHref } from "../data/seo";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { ArticleCover } from "./ArticleCover";
 
@@ -12,6 +13,7 @@ interface ArticlePageProps {
   palette: PaletteConfig;
   onBack: () => void;
   onOpenBlog: () => void;
+  onSelectTag: (tag: TagId) => void;
   onSelectArticle: (id: ArticleId) => void;
 }
 
@@ -21,12 +23,15 @@ export function ArticlePage({
   palette,
   onBack,
   onOpenBlog,
+  onSelectTag,
   onSelectArticle,
 }: ArticlePageProps) {
   const article = getArticleById(articleId);
   const idx = BLOG_ARTICLES.findIndex((a) => a.id === article.id);
   const nextArticle =
     idx >= 0 && idx < BLOG_ARTICLES.length - 1 ? BLOG_ARTICLES[idx + 1] : BLOG_ARTICLES[0];
+  const tags = getArticleTags(article.id);
+  const related = getRelatedArticleIds(article.id).map((id) => getArticleById(id));
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -92,6 +97,25 @@ export function ArticlePage({
           <p className="text-[17px] sm:text-[18px] leading-[1.6] text-[#c8c8c8]">
             {article.summary}
           </p>
+
+          <ul aria-label="Topics" className="flex flex-wrap gap-2 pt-1">
+            {tags.map((t) => (
+              <li key={t.id}>
+                <a
+                  href={getTagHref(t.id)}
+                  rel="tag"
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    onSelectTag(t.id);
+                  }}
+                  className="inline-flex px-3 py-1 rounded-full bg-[#2a2a2a] hover:bg-[#363636] text-[12.5px] font-medium text-[#d4d4d4] hover:text-white transition-colors"
+                >
+                  #{t.label}
+                </a>
+              </li>
+            ))}
+          </ul>
         </header>
 
         {/* Identical cover as the clicked card */}
@@ -101,6 +125,39 @@ export function ArticlePage({
 
         {/* Markdown Body */}
         <MarkdownRenderer content={article.markdown} palette={palette} />
+
+        {related.length > 0 && (
+          <aside aria-labelledby="related-heading" className="mt-14">
+            <h2
+              id="related-heading"
+              className="text-[20px] font-semibold tracking-[-0.03em] text-[#f5f5f5] mb-4"
+            >
+              Related articles
+            </h2>
+            <ul className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {related.map((r) => (
+                <li key={r.id}>
+                  <a
+                    href={getArticleHref(r.id)}
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                      e.preventDefault();
+                      onSelectArticle(r.id);
+                    }}
+                    className="flex h-full flex-col justify-between gap-4 rounded-[18px] bg-[#262626] hover:bg-[#303030] p-4 transition-colors"
+                  >
+                    <span className="text-[15px] font-semibold leading-[1.25] tracking-[-0.02em] text-[#f0f0f0]">
+                      {r.title}
+                    </span>
+                    <time dateTime={r.dateIso} className="text-[12px] text-[#9e9e9e]">
+                      {r.date}
+                    </time>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
 
         {/* Bottom Back + Next Article */}
         <footer className="mt-14 pt-8 border-t border-white/[0.08] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
