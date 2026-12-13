@@ -1,6 +1,6 @@
 import { KURO_LINKS, PALETTES, type PaletteConfig, type PaletteId } from "../data/kuroData";
 import type { ArticleId } from "../data/kuroBlog";
-import { getArticleHref, getBlogHref, getHomeHref } from "../data/seo";
+import { getArticleHref, getBlogHref, getHomeHref, getTagHref } from "../data/seo";
 import { Heart } from "lucide-react";
 import { DiscordIcon, GitHubIcon, WindowsIcon } from "./BrandIcons";
 
@@ -269,6 +269,20 @@ export function PillarsAndCta({
                   className="w-fit text-left hover:opacity-55 transition-opacity"
                 >
                   Kuro Boost
+                </a>
+                <a
+                  href={getArticleHref("all-games-one-launcher")}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    onOpenArticle("all-games-one-launcher");
+                  }}
+                  className="w-fit text-left hover:opacity-55 transition-opacity"
+                >
+                  All games in one launcher
+                </a>
+                <a href={getTagHref("guides")} className="w-fit hover:opacity-55 transition-opacity">
+                  How-to guides
                 </a>
               </nav>
             </div>

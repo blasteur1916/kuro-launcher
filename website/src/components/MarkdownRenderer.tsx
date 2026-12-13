@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import type { PaletteConfig } from "../data/kuroData";
+import { getBasePrefix } from "../data/seo";
 
 interface MarkdownRendererProps {
   content: string;
@@ -8,8 +9,25 @@ interface MarkdownRendererProps {
 }
 
 function renderInline(text: string): ReactNode[] {
-  const tokens = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  const tokens = text.split(/(`[^`]+`|\[[^\]]+\]\([^)\s]+\)|\*\*[^*]+\*\*|\*[^*]+\*)/g);
   return tokens.map((tok, i) => {
+    const link = tok.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+    if (link) {
+      const [, label, target] = link;
+      const external = /^https?:\/\//.test(target);
+      // Site paths are written root-relative ("/blog/boost/") and follow the build's base path
+      const href = external ? target : `${getBasePrefix()}${target.replace(/^\/+/, "")}`;
+      return (
+        <a
+          key={i}
+          href={href}
+          {...(external ? { target: "_blank", rel: "noopener" } : {})}
+          className="font-medium text-white underline decoration-white/30 underline-offset-[3px] hover:decoration-white transition-colors"
+        >
+          {renderInline(label)}
+        </a>
+      );
+    }
     if (tok.startsWith("`") && tok.endsWith("`") && tok.length >= 2) {
       return (
         <code

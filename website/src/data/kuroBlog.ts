@@ -1,6 +1,11 @@
 export type BlogCategory = "all" | "launchers" | "performance" | "product";
 
 export type ArticleId =
+  | "all-games-one-launcher"
+  | "valorant-auto-clip"
+  | "more-fps-gaming-laptop"
+  | "playnite-gog-galaxy-alternative"
+  | "record-gameplay-without-fps-loss"
   | "tauri-rust"
   | "boost"
   | "replay"
@@ -40,6 +45,296 @@ export const BLOG_FILTERS: { id: BlogCategory; label: string }[] = [
 ];
 
 export const BLOG_ARTICLES: BlogArticle[] = [
+  {
+    id: "all-games-one-launcher",
+    category: "launchers",
+    categoryLabel: "Guide · All launchers",
+    title: "How to put all your PC games in one launcher",
+    date: "Dec 13, 2026",
+    dateIso: "2026-12-13",
+    readTime: "5 min read",
+    summary:
+      "Steam, Epic, Xbox, Battle.net, Riot, Ubisoft, EA, GOG and your own .exe games in a single library: how to set up Kuro, the free all-in-one game launcher, in a few minutes.",
+    searchKeywords:
+      "all games in one launcher all in one game launcher combine steam epic xbox game pass library unified game library pc one launcher for all games",
+    mediaType: "screenshot",
+    screenshotSrc: `${import.meta.env.BASE_URL}screenshots/kuro-library.webp`,
+    markdown: `## Why one launcher for everything?
+
+Most PC players end up with five or six launchers: Steam for most games, Epic for the free weekly games, the Xbox app for Game Pass, Battle.net for Blizzard, the Riot Client for VALORANT and League. Each one has its own library, its own playtime counter and its own background process.
+
+An all-in-one launcher doesn't replace those stores: they still handle purchases, downloads and updates. It reads what each store has installed and gives you **one library, one search bar and one playtime history** for all of it.
+
+## Step 1: install Kuro
+
+Download the latest release for Windows, macOS or Linux from the [download page on GitHub](https://github.com/blasteur1916/kuro-launcher/releases/latest). Kuro is free and updates itself silently afterwards.
+
+## Step 2: let it scan your stores
+
+There is nothing to connect and no account to create. On first launch Kuro reads each store's local install data and builds your library:
+
+| Store | What Kuro finds |
+| --- | --- |
+| **Steam** | Every SteamLibrary folder on every drive, with playtime and achievements |
+| **Epic Games** | Installed games from the Epic launcher (Heroic or Legendary on Linux) |
+| **Xbox / Microsoft Store** | Installed PC Game Pass and Microsoft Store games |
+| **Battle.net** | Overwatch 2, Call of Duty, Diablo IV, WoW, Hearthstone… |
+| **Riot Games** | VALORANT, League of Legends, TFT, LoR, 2XKO |
+| **Ubisoft Connect, EA App, GOG** | Installed games from each launcher |
+| **Rockstar, RecompLauncher, Prism Launcher** | GTA V, Red Dead Redemption 2, PC recomps, Minecraft instances |
+
+Store-specific details are in the guides for [Steam](/blog/steam/), [Riot Games](/blog/riot/), [Battle.net & Epic](/blog/battlenet-epic/) and [Ubisoft, EA, GOG & Xbox](/blog/multi-store/).
+
+## Step 3: add games that aren't in any store
+
+Emulators, DRM-free games, mods and indie builds can be added by hand: open **Settings → Local games**, choose **Add an executable (.exe)** and pick the file. Kuro looks the game up on the Steam store by name to fetch its artwork, and you can set your own cover and backdrop.
+
+## Step 4: organize the library
+
+- **Favorites** pin the games you play every day to the home screen.
+- **Collections** group games your way (by genre, by friend group, "backlog"…) with drag and drop.
+- **Custom covers** replace any artwork you don't like.
+
+## Step 5: play from Kuro
+
+Launching a game from Kuro starts it through its own store, so cloud saves, DRM and overlays keep working. On top of that you get things the stores don't do together:
+
+- **One playtime history** across every launcher, with a [heatmap and a monthly Wrapped](/blog/wrapped/).
+- **[Kuro Boost](/blog/boost/)**, which prepares your PC for the game and restores it when you quit.
+- **[Automatic clips](/blog/auto-clips/)** of your best moments in VALORANT, CS2, Dota 2 and League of Legends.
+
+> Kuro uses about 45 MB of RAM at idle ([here's why](/blog/tauri-rust/)), so keeping it open next to your other launchers costs almost nothing.`,
+  },
+  {
+    id: "valorant-auto-clip",
+    category: "product",
+    categoryLabel: "Guide · VALORANT",
+    title: "How to auto clip your VALORANT kills (no hotkey needed)",
+    date: "Dec 13, 2026",
+    dateIso: "2026-12-13",
+    readTime: "4 min read",
+    summary:
+      "Set up automatic VALORANT clips in Kuro: every multi-kill, ACE and clutch saved on its own from the kill feed, with no hotkey to press mid-fight.",
+    searchKeywords:
+      "valorant auto clip how to clip valorant automatically valorant clips without hotkey valorant highlights recorder ace clip valorant medal alternative",
+    mediaType: "emblem",
+    platform: "riot",
+    markdown: `## The problem with clip hotkeys
+
+The best moments in VALORANT are the ones where your hands are busiest. By the time the round is over and you remember to hit your clip key, the 4K is already out of the replay buffer, or you saved 30 seconds of walking back to spawn.
+
+Kuro solves that by watching the game for you and saving clips on its own.
+
+## How Kuro detects your kills
+
+VALORANT doesn't offer a game-event API to third-party apps, so Kuro reads the **kill feed** in the top-right corner of the screen:
+
+1. Kuro gets your Riot ID from the Riot Client running on your PC.
+2. It analyzes **already recorded** replay segments, not the live game: nothing is injected into VALORANT and there is no effect on your FPS.
+3. Each kill feed row is read with the Windows OCR engine. Your name on the left is a kill, your name on the right is a death (ignored).
+4. Kills that follow each other are chained into one clip named **Double Kill**, **Triple Kill**, **Quadra Kill** or **ACE**. The ACE, CLUTCH and FLAWLESS banners are detected too.
+
+The full technical breakdown is in [Medal-style auto-clips](/blog/auto-clips/).
+
+## Setup in 4 steps
+
+1. **Open Settings → Captures** in Kuro.
+2. **Turn on the instant replay.** The defaults are fine for most PCs: a 30-second buffer at 60 FPS in H.264.
+3. Under **Smart Auto-Capture (Medal style)**, enable **Universal Auto-Clip (Windows native OCR)**.
+4. **Launch VALORANT from Kuro** (or just start it: Kuro detects the Riot Client) and play.
+
+Clips only happen **during a match**: menus, agent select and your desktop when you alt-tab are skipped.
+
+## Tips for better clips
+
+- **Keep the kill feed visible.** Don't cover the top-right corner with overlays or other apps.
+- **Leave the cooldown on.** "Cooldown between 2 Auto-Clips" stops near-duplicate clips of the same play.
+- **Your manual hotkey still works.** Press **F9** to save the last 30 seconds whenever you want, or **F10** to bookmark a moment.
+- **Check the end-of-match recap.** Kuro lists every clip from the game so you can keep the good ones and delete the rest.
+
+## Other games
+
+The same engine clips **Counter-Strike 2** and **Dota 2** through official Game State Integration (one click on "Install CS2 config" or "Install Dota 2 config"), and **League of Legends** through Riot's Live Client API: multikills, First Blood, Baron and Dragon. See [GPU instant replay](/blog/replay/) for the recording side.`,
+  },
+  {
+    id: "more-fps-gaming-laptop",
+    category: "performance",
+    categoryLabel: "Guide · Performance",
+    title: "How to get more FPS on a gaming laptop (Windows 11)",
+    date: "Dec 13, 2026",
+    dateIso: "2026-12-13",
+    readTime: "6 min read",
+    summary:
+      "The settings that actually raise FPS on a Windows 11 gaming laptop: dedicated GPU, power mode, MUX switch, background apps, drivers and heat, and how Kuro Boost automates them.",
+    searchKeywords:
+      "more fps gaming laptop increase fps windows 11 laptop low fps fix dedicated gpu not used power mode best performance mux switch boost fps laptop",
+    mediaType: "emblem",
+    markdown: `## Start with the free FPS
+
+Gaming laptops lose performance in predictable places. Before buying anything, check these in order: they cost nothing and the first three often matter the most.
+
+## 1. Plug it in
+
+On battery, Windows and the GPU driver cut power hard. Many laptops run their GPU at a fraction of its wattage unplugged. Always play on the charger when performance matters.
+
+## 2. Make sure the game uses the dedicated GPU
+
+Laptops have two GPUs: the integrated one (power-saving) and the dedicated NVIDIA or AMD one. If a game runs on the integrated GPU, you lose most of your FPS.
+
+- Open **Settings → System → Display → Graphics**.
+- Add the game's .exe and set it to **High performance**.
+
+Windows only reads this preference **when the program starts**, so set it before launching the game.
+
+## 3. Set the power mode to Best performance
+
+In **Settings → System → Power & battery**, set **Power mode** to **Best performance** while you play. Some laptops also ship a vendor tool (Armoury Crate, Lenovo Vantage, Omen Gaming Hub, Alienware Command Center…) with its own "Turbo" or "Performance" profile: use it, it often raises the power limits further than Windows does.
+
+## 4. Use the MUX switch if you have one
+
+Many recent gaming laptops have a **MUX switch** (sometimes called "dGPU only", "Ultimate" or Advanced Optimus). It connects the dedicated GPU straight to the screen instead of passing frames through the integrated GPU, which usually adds FPS. It's in the vendor tool or the BIOS and needs a reboot.
+
+## 5. Quiet the background apps
+
+Browsers with many tabs, launchers idling in the tray, cloud sync (OneDrive, Google Drive), RGB software and updaters all take CPU time and memory. Close what you don't need, or at least don't let them run at full priority while you play.
+
+## 6. Turn on Game Mode and check HAGS
+
+- **Game Mode** (Settings → Gaming → Game Mode): keep it on.
+- **Hardware-accelerated GPU scheduling (HAGS)** (Settings → System → Display → Graphics → Default graphics settings): on for recent NVIDIA and AMD GPUs, and required for DLSS Frame Generation.
+
+## 7. Update the GPU driver
+
+Get the latest driver straight from NVIDIA or AMD. New drivers regularly add performance fixes for recent games.
+
+## 8. Watch the heat
+
+A laptop that runs too hot lowers its clocks (thermal throttling). Keep the vents clear, play on a hard surface, use a cooling pad if needed and clean the fans now and then.
+
+## Let Kuro Boost do it every time
+
+Doing all this before each session is tedious, so [Kuro Boost](/blog/boost/) automates the parts a launcher can safely handle:
+
+| Step | Manual | Kuro Boost |
+| --- | --- | --- |
+| Dedicated GPU | Set per game in Windows settings | Set for every game in your library **before** launch |
+| Power | Switch the power mode by hand | High / Ultimate Performance plan, or Best performance mode on laptops that only allow Balanced |
+| Background apps | Close them yourself | Lowered priority and efficiency mode for known background apps |
+| The game itself | — | Kept out of Windows efficiency mode and timer coalescing |
+| Afterwards | Switch everything back | Restored automatically when you quit |
+
+Kuro Boost never touches audio, anti-cheat, overlays or voice chat, and only acts while a game is running. Under **Settings → Performance**, it also shows your power plan, Game Mode, HAGS and DirectFlip status and can clear DirectX shader caches.
+
+> Recording your games too? Read [how to record gameplay without losing FPS](/blog/record-gameplay-without-fps-loss/).`,
+  },
+  {
+    id: "playnite-gog-galaxy-alternative",
+    category: "launchers",
+    categoryLabel: "Guide · Alternatives",
+    title: "Kuro vs Playnite vs GOG Galaxy: a free launcher alternative",
+    date: "Dec 13, 2026",
+    dateIso: "2026-12-13",
+    readTime: "4 min read",
+    summary:
+      "Looking for a Playnite or GOG Galaxy 2.0 alternative? How Kuro compares as an all-in-one game launcher, with Linux support, auto-clips and GPU replay built in.",
+    searchKeywords:
+      "playnite alternative gog galaxy alternative gog galaxy 2.0 alternative best game launcher all in one launcher comparison playnite vs gog galaxy linux",
+    mediaType: "emblem",
+    markdown: `## Three ways to get one library
+
+**Playnite**, **GOG Galaxy 2.0** and **Kuro** all answer the same question: how do I see every PC game I own in one place? They take different routes.
+
+- **Playnite** is a free, open-source library manager for Windows, built around a large ecosystem of community extensions and themes.
+- **GOG Galaxy 2.0** is GOG's own client for Windows and macOS. It combines your GOG library with other platforms through integrations.
+- **Kuro** is a free launcher for Windows, macOS and Linux that detects each store's installed games on its own and adds capture and performance tools on top.
+
+## Side by side
+
+| | Kuro | Playnite | GOG Galaxy 2.0 |
+| --- | --- | --- | --- |
+| Price | Free | Free, open source | Free |
+| Windows | Yes | Yes | Yes |
+| macOS | Yes | No | Yes |
+| Linux | Yes (AppImage, deb, rpm) | No | No |
+| Multi-store library | Built in | Through extensions | Through integrations |
+| Built-in instant replay & auto-clips | Yes | No | No |
+| FPS boost while playing | Yes (Kuro Boost) | No | No |
+| Playtime stats | Yes, with heatmap & monthly Wrapped | Yes | Yes |
+
+## When Kuro is the better fit
+
+- **You play on Linux or switch between systems.** Kuro runs on all three and finds Steam (Proton included), Heroic, Legendary and Prism Launcher games on Linux. See [Kuro on Windows, macOS and Linux](/blog/linux-macos/).
+- **You want clips without another app.** Kuro records with your GPU's hardware encoder and saves your best moments automatically. See [auto-clips](/blog/auto-clips/) and [zero-copy GPU replay](/blog/zero-copy-replay/).
+- **You care about performance.** Kuro stays around 45 MB of RAM ([why](/blog/tauri-rust/)) and [Kuro Boost](/blog/boost/) prepares your PC for each game.
+- **You don't want to set anything up.** Store detection works out of the box, with no plugin to install per store.
+
+## When another launcher may suit you
+
+If you rely on a specific Playnite extension or theme, or you mainly buy on GOG and like Galaxy's achievements and friends integration, those tools remain good choices. Nothing stops you from trying Kuro alongside them: it doesn't change anything in your stores.
+
+> Ready to try it? Follow [how to put all your PC games in one launcher](/blog/all-games-one-launcher/).`,
+  },
+  {
+    id: "record-gameplay-without-fps-loss",
+    category: "performance",
+    categoryLabel: "Guide · Recording",
+    title: "How to record gameplay without losing FPS",
+    date: "Dec 13, 2026",
+    dateIso: "2026-12-13",
+    readTime: "5 min read",
+    summary:
+      "Why recording can cost FPS and how to avoid it: hardware encoders (NVENC, AMF, Quick Sync), instant replay instead of full recording, the right codec, resolution and bitrate.",
+    searchKeywords:
+      "record gameplay without losing fps record games no fps drop nvenc vs x264 best recording settings low end pc instant replay shadowplay alternative clip software low cpu",
+    mediaType: "emblem",
+    markdown: `## Where the FPS goes
+
+Recording a game costs performance in three places:
+
+1. **Capturing** each frame from the screen.
+2. **Encoding** those frames into a video.
+3. **Moving** frames between the graphics card and system memory.
+
+Each step can steal time from the game. The goal is to keep all three off the CPU and as close to the GPU as possible.
+
+## 1. Use the hardware encoder
+
+Every modern GPU has a dedicated video encoder that works next to the 3D cores, not instead of them:
+
+| GPU | Encoder |
+| --- | --- |
+| NVIDIA GeForce | NVENC |
+| AMD Radeon | AMF |
+| Intel (integrated or Arc) | Quick Sync |
+
+Encoding on the CPU (x264) can look slightly better at the same bitrate, but it competes with the game for CPU time. For gaming, **always pick the hardware encoder**.
+
+## 2. Use instant replay instead of recording everything
+
+Full-session recording writes huge files and keeps the disk busy. An **instant replay buffer** keeps only the last few seconds in a rolling buffer and writes a file when something happens. You get the moments you care about at a fraction of the cost.
+
+## 3. Pick sensible settings
+
+- **Frame rate:** 60 FPS is smooth and widely supported. Going higher doubles the work for little benefit when sharing.
+- **Resolution:** recording at native resolution avoids a scaling pass; drop to 1080p if files are too big.
+- **Codec:** **H.264** plays everywhere (Discord, browsers, phones). **HEVC** and **AV1** give smaller files at the same quality on GPUs that support them.
+- **Disk:** save clips to an SSD, not a near-full drive.
+
+## 4. Avoid copying frames to the CPU
+
+Many recorders capture a frame on the GPU, copy it to system memory, then send it back to the GPU encoder. That round trip costs CPU time and memory bandwidth on every frame.
+
+Kuro's instant replay is **zero-copy**: frames stay on the graphics card from capture to NVENC or AMF encoding. On an RTX 4070 laptop that meant about **5x less CPU** than the previous pipeline. The details are in [Zero-copy GPU replay](/blog/zero-copy-replay/).
+
+## How to set it up in Kuro
+
+1. Open **Settings → Captures** and turn on the instant replay.
+2. Keep the defaults to start: **30-second buffer, 60 FPS, H.264, native resolution**. Kuro picks your GPU's hardware encoder.
+3. Press **F9** to save the last 30 seconds, **F8** for a screenshot, **F10** to bookmark a moment.
+4. Optional: turn on [auto-clips](/blog/auto-clips/) so kills and highlights are saved without pressing anything.
+
+> If you also want more FPS while you play, see [how to get more FPS on a gaming laptop](/blog/more-fps-gaming-laptop/).`,
+  },
   {
     id: "auto-clips",
     category: "product",
