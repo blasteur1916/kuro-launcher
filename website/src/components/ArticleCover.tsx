@@ -1,4 +1,4 @@
-import { Activity, Gamepad2, RefreshCw, Sparkles, Terminal, Zap } from "lucide-react";
+import { Activity, Gamepad2, Gauge, LayoutGrid, RefreshCw, Sparkles, Terminal, Video, Zap } from "lucide-react";
 import { getArticleById, type ArticleId } from "../data/kuroBlog";
 import type { PaletteConfig } from "../data/kuroData";
 import { BrandLogo, ClipIcon, DiscordIcon, PlatformMark } from "./BrandIcons";
@@ -172,6 +172,34 @@ export function ArticleCover({
           <div className="flex flex-col items-center justify-center gap-2 text-[#171717]">
             <RefreshCw className={iconSize} strokeWidth={2} />
             <span className={labelClass}>Silent Updates</span>
+          </div>
+        );
+      case "valorant-auto-clip":
+        return (
+          <div className="flex flex-col items-center justify-center gap-2 text-[#171717]">
+            <PlatformMark platform="riot" className={iconSize} />
+            <span className={labelClass}>VALORANT · Auto-Clip</span>
+          </div>
+        );
+      case "more-fps-gaming-laptop":
+        return (
+          <div className="flex flex-col items-center justify-center gap-2 text-[#171717]">
+            <Gauge className={iconSize} strokeWidth={2} />
+            <span className={labelClass}>More FPS · Laptop</span>
+          </div>
+        );
+      case "playnite-gog-galaxy-alternative":
+        return (
+          <div className="flex flex-col items-center justify-center gap-2 text-[#171717]">
+            <LayoutGrid className={iconSize} strokeWidth={2} />
+            <span className={labelClass}>Launcher alternatives</span>
+          </div>
+        );
+      case "record-gameplay-without-fps-loss":
+        return (
+          <div className="flex flex-col items-center justify-center gap-2 text-[#171717]">
+            <Video className={iconSize} strokeWidth={2} />
+            <span className={labelClass}>Record · No FPS loss</span>
           </div>
         );
       case "social":

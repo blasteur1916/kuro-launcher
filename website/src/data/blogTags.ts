@@ -15,7 +15,8 @@ export type TagId =
   | "discord"
   | "linux-macos"
   | "rust-tauri"
-  | "playtime-stats";
+  | "playtime-stats"
+  | "guides";
 
 export interface BlogTag {
   id: TagId;
@@ -165,10 +166,24 @@ export const BLOG_TAGS: BlogTag[] = [
     intro:
       "Kuro merges playtime from every launcher into one set of stats, then turns it into an activity heatmap, streaks and a monthly Wrapped recap.",
   },
+  {
+    id: "guides",
+    label: "How-to guides",
+    heading: "PC gaming how-to guides",
+    description:
+      "Step-by-step guides: one launcher for all your PC games, more FPS on a gaming laptop, recording without FPS loss and automatic VALORANT clips.",
+    intro:
+      "Practical, step-by-step guides for PC players: organizing every game you own, getting more performance out of your hardware and capturing your best moments without thinking about it.",
+  },
 ];
 
 /** Tags of each article. A Record so every new article must be tagged. */
 export const ARTICLE_TAGS: Record<ArticleId, TagId[]> = {
+  "all-games-one-launcher": ["guides", "multi-launcher", "steam", "epic-games", "battle-net"],
+  "valorant-auto-clip": ["guides", "valorant", "auto-clips", "instant-replay"],
+  "more-fps-gaming-laptop": ["guides", "fps-boost"],
+  "playnite-gog-galaxy-alternative": ["multi-launcher", "linux-macos", "auto-clips"],
+  "record-gameplay-without-fps-loss": ["guides", "instant-replay", "fps-boost"],
   "auto-clips": ["auto-clips", "valorant", "counter-strike-2", "dota-2", "league-of-legends", "instant-replay"],
   "zero-copy-replay": ["instant-replay", "fps-boost", "rust-tauri"],
   "rockstar-recomp": ["multi-launcher"],
