@@ -5,7 +5,7 @@
 
   <p>
     <a href="https://github.com/blasteur1916/kuro-launcher/releases"><strong>Download</strong></a> ·
-    <a href="https://blasteur1916.github.io/kuro-launcher/"><strong>Website</strong></a> ·
+    <a href="https://kurolauncher.xyz/"><strong>Website</strong></a> ·
     <a href="https://discord.gg/mnvFkqQ7j"><strong>Discord</strong></a> ·
     <a href="https://ko-fi.com/kurolauncher"><strong>Support on Ko-fi</strong></a>
   </p>
@@ -180,14 +180,14 @@ npm run dev
 
 - **App:** [Tauri v2](https://v2.tauri.app/) and **Rust** (Win32 and WinRT APIs, `sysinfo`, `reqwest`, local Discord IPC).
 - **Interface:** **React 18**, **TypeScript**, **Tailwind CSS**, **Framer Motion**, **Lucide** icons.
-- **Website:** Vite, React and Tailwind CSS on [GitHub Pages](https://blasteur1916.github.io/kuro-launcher/).
+- **Website:** Vite, React and Tailwind CSS on [Cloudflare Pages](https://kurolauncher.xyz/), mirrored on GitHub Pages.
 
 ---
 
 ## Community
 
 - **Discord:** https://discord.gg/mnvFkqQ7j
-- **Website:** https://blasteur1916.github.io/kuro-launcher/
+- **Website:** https://kurolauncher.xyz/
 - **Support the project:** https://ko-fi.com/kurolauncher. Kuro is free; donations pay for the time spent on it.
 
 ## License

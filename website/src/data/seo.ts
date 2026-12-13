@@ -133,8 +133,9 @@ const WEBSITE = {
   "@type": "WebSite",
   "@id": WEBSITE_ID,
   url: absoluteUrl(),
-  name: SITE_NAME,
-  alternateName: ["Kuro Launcher", "Kuro Desktop", "kurolauncher.xyz"],
+  // Google shows this as the site name; "Kuro" alone collides with Kuro Games
+  name: "Kuro Launcher",
+  alternateName: ["Kuro", "Kuro Desktop", "kurolauncher.xyz"],
   description:
     "Kuro is a free all-in-one PC game launcher for Windows, macOS and Linux with auto-clips, GPU instant replay and FPS boost.",
   inLanguage: "en",
@@ -255,7 +256,7 @@ export function getPageSeo(route: RouteView): PageSeo {
     const canonical = absoluteUrl();
     return {
       routePath: "/",
-      title: "Kuro — Free All-in-One PC Game Launcher with Auto-Clips",
+      title: "Kuro Launcher: Free All-in-One PC Game Launcher & Auto-Clips",
       description:
         "Every game from Steam, Epic, Riot, Battle.net, Xbox, GOG, EA & Ubisoft in one free launcher for Windows, macOS & Linux, with auto-clips, GPU replay & FPS boost.",
       canonical,
@@ -275,7 +276,7 @@ export function getPageSeo(route: RouteView): PageSeo {
             "@type": ["WebPage", "FAQPage"],
             "@id": `${canonical}#webpage`,
             url: canonical,
-            name: "Kuro — Free All-in-One PC Game Launcher with Auto-Clips",
+            name: "Kuro Launcher: Free All-in-One PC Game Launcher & Auto-Clips",
             isPartOf: { "@id": WEBSITE_ID },
             about: { "@id": SOFTWARE_ID },
             primaryImageOfPage: { "@type": "ImageObject", url: COVER_IMAGE.url },

@@ -39,7 +39,7 @@ function buildSeoHead(seo, rssUrl) {
   }
   lines.push(
     `<meta property="og:type" content="${escapeHtml(seo.ogType)}" />`,
-    `<meta property="og:site_name" content="Kuro" />`,
+    `<meta property="og:site_name" content="Kuro Launcher" />`,
     `<meta property="og:locale" content="en_US" />`,
     `<meta property="og:title" content="${title}" />`,
     `<meta property="og:description" content="${desc}" />`,
