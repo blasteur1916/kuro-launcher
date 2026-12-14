@@ -41,6 +41,19 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <!-- Microsoft Clarity: heatmaps, scroll depth and session replays (project "Kuro Launcher") -->
+    <script>
+      (function (c, l, a, r, i, t, y) {
+        c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
+        t = l.createElement(r); t.async = 1; t.src = "https://www.clarity.ms/tag/" + i;
+        y = l.getElementsByTagName(r)[0]; y.parentNode.insertBefore(t, y);
+      })(window, document, "clarity", "script", "zt25womnj2");
+      // Tag every installer click so Clarity can filter sessions that downloaded
+      document.addEventListener("click", function (e) {
+        var link = e.target.closest && e.target.closest('a[href*="/download/"]');
+        if (link) window.clarity("event", "download_" + link.getAttribute("href").split("/download/")[1]);
+      }, true);
+    </script>
   </head>
   <body class="bg-[#1f1f1f] text-[#f5f5f5] antialiased selection:bg-[#54ddb4] selection:text-[#07110d]">
     <div id="root"><!--app-html--></div>
