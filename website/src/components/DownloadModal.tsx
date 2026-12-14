@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Cpu, Download, ShieldCheck, Terminal, X } from "lucide-react";
 import { KURO_LINKS, type PaletteConfig } from "../data/kuroData";
+import { getDownloadHref } from "../data/seo";
 import { AppleIcon, BrandLogo, DiscordIcon, GitHubIcon, WindowsIcon } from "./BrandIcons";
 
 interface DownloadModalProps {
@@ -73,12 +74,15 @@ export function DownloadModal({ open, onClose, palette }: DownloadModalProps) {
               </button>
             </div>
 
-            {/* Installers linking directly to GitHub v0.1.0 Release */}
+            <p className="sm:hidden mt-4 rounded-[14px] bg-[#2a2a2a] px-4 py-3 text-[13px] leading-relaxed text-[#d4d4d4]">
+              Kuro is a desktop app for Windows, macOS and Linux. Open{" "}
+              <strong className="text-white">kurolauncher.xyz</strong> on your computer to install it.
+            </p>
+
+            {/* Installers download straight from the latest GitHub release */}
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <a
-                href={KURO_LINKS.release}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={getDownloadHref("windows")}
                 className="kuro-press block text-left rounded-[20px] p-4"
                 style={{
                   backgroundColor: palette.primaryHex,
@@ -101,9 +105,7 @@ export function DownloadModal({ open, onClose, palette }: DownloadModalProps) {
               </a>
 
               <a
-                href={KURO_LINKS.release}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={getDownloadHref("macos")}
                 className="kuro-press block text-left rounded-[20px] p-4 bg-[#363636] hover:bg-[#424242] text-white"
               >
                 <div className="flex items-center justify-between text-zinc-300">
@@ -122,9 +124,7 @@ export function DownloadModal({ open, onClose, palette }: DownloadModalProps) {
               </a>
 
               <a
-                href={KURO_LINKS.release}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={getDownloadHref("linux")}
                 className="kuro-press block text-left rounded-[20px] p-4 bg-[#363636] hover:bg-[#424242] text-white"
               >
                 <div className="flex items-center justify-between text-zinc-300">

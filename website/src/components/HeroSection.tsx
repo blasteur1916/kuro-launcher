@@ -8,7 +8,8 @@ import {
   Sparkles,
   Terminal,
 } from "lucide-react";
-import { KURO_LINKS, type PaletteConfig } from "../data/kuroData";
+import type { PaletteConfig } from "../data/kuroData";
+import { getDownloadHref, type DownloadOs } from "../data/seo";
 import { AppleIcon, WindowsIcon } from "./BrandIcons";
 import type { LightboxImage } from "./ImageLightbox";
 
@@ -25,6 +26,20 @@ export function HeroSection({
 }: HeroSectionProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  // Windows is ~90% of downloads, so it is also the prerendered default
+  const [platform, setPlatform] = useState<DownloadOs | "mobile">("windows");
+
+  useEffect(() => {
+    const ua = navigator.userAgent;
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) setPlatform("mobile");
+    else if (/Mac OS X|Macintosh/i.test(ua)) setPlatform("macos");
+    else if (/Linux|X11|CrOS/i.test(ua)) setPlatform("linux");
+  }, []);
+
+  const PlatformIcon =
+    platform === "macos" ? AppleIcon : platform === "linux" ? Terminal : WindowsIcon;
+  const platformLabel =
+    platform === "macos" ? "Download for macOS" : platform === "linux" ? "Download for Linux" : "Download Kuro";
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
@@ -43,8 +58,8 @@ export function HeroSection({
           {/* Announcement pill */}
           <motion.a
             href="#ecosystem"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: 10 }}
+            animate={{ y: 0 }}
             transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
             className="inline-flex items-center gap-2 rounded-full bg-[#333333] hover:bg-[#3d3d3d] px-[10px] py-[6px] text-[14px] font-medium text-[#f5f5f5] transition-colors mb-7"
           >
@@ -65,8 +80,8 @@ export function HeroSection({
 
           {/* Display H1 */}
           <motion.h1
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: 14 }}
+            animate={{ y: 0 }}
             transition={{ duration: 0.45, delay: 0.04, ease: [0.23, 1, 0.32, 1] }}
             className="font-semibold text-[#f5f5f5] text-[48px] sm:text-[68px] lg:text-[92px] leading-[0.96] tracking-[-0.052em]"
             style={{ textWrap: "balance" }}
@@ -76,8 +91,8 @@ export function HeroSection({
 
           {/* 2-line subtitle */}
           <motion.p
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: 14 }}
+            animate={{ y: 0 }}
             transition={{ duration: 0.45, delay: 0.08, ease: [0.23, 1, 0.32, 1] }}
             className="mt-7 max-w-[620px] mx-auto text-[18px] sm:text-[21px] leading-[1.55] tracking-[-0.02em] text-[#e4e4e4]"
           >
@@ -89,8 +104,8 @@ export function HeroSection({
 
           {/* Dual CTAs with download dropdown */}
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: 14 }}
+            animate={{ y: 0 }}
             transition={{ duration: 0.45, delay: 0.12, ease: [0.23, 1, 0.32, 1] }}
             className="mt-10 flex flex-wrap items-center justify-center gap-3 relative z-30"
           >
@@ -102,14 +117,24 @@ export function HeroSection({
                   color: palette.primaryTextHex,
                 }}
               >
-                <button
-                  type="button"
-                  onClick={onOpenDownload}
-                  className="kuro-press inline-flex items-center gap-2.5 pl-[22px] pr-3 min-h-[58px] text-[15px] font-semibold leading-none tracking-[0.01em] hover:opacity-90"
-                >
-                  <WindowsIcon className="w-[18px] h-[18px]" />
-                  <span>Download Kuro</span>
-                </button>
+                {platform === "mobile" ? (
+                  <button
+                    type="button"
+                    onClick={onOpenDownload}
+                    className="kuro-press inline-flex items-center gap-2.5 pl-[22px] pr-3 min-h-[58px] text-[15px] font-semibold leading-none tracking-[0.01em] hover:opacity-90"
+                  >
+                    <WindowsIcon className="w-[18px] h-[18px]" />
+                    <span>Download Kuro</span>
+                  </button>
+                ) : (
+                  <a
+                    href={getDownloadHref(platform)}
+                    className="kuro-press inline-flex items-center gap-2.5 pl-[22px] pr-3 min-h-[58px] text-[15px] font-semibold leading-none tracking-[0.01em] hover:opacity-90"
+                  >
+                    <PlatformIcon className="w-[18px] h-[18px]" />
+                    <span>{platformLabel}</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => setDropdownOpen((o) => !o)}
@@ -140,9 +165,7 @@ export function HeroSection({
                     </div>
 
                     <a
-                      href={KURO_LINKS.release}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={getDownloadHref("windows")}
                       onClick={() => setDropdownOpen(false)}
                       className="w-full grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 rounded-[14px] hover:bg-[#3f3f3f] transition-colors text-left"
                     >
@@ -163,9 +186,7 @@ export function HeroSection({
                     </a>
 
                     <a
-                      href={KURO_LINKS.release}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={getDownloadHref("macos")}
                       onClick={() => setDropdownOpen(false)}
                       className="w-full grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 rounded-[14px] hover:bg-[#3f3f3f] transition-colors text-left"
                     >
@@ -186,9 +207,7 @@ export function HeroSection({
                     </a>
 
                     <a
-                      href={KURO_LINKS.release}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={getDownloadHref("linux")}
                       onClick={() => setDropdownOpen(false)}
                       className="w-full grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 rounded-[14px] hover:bg-[#3f3f3f] transition-colors text-left"
                     >
@@ -245,8 +264,8 @@ export function HeroSection({
 
         {/* Real Kuro Desktop App Screenshot inside Luminous Studio Frame */}
         <motion.div
-          initial={{ opacity: 0, y: 22 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 22 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.55, delay: 0.16, ease: [0.23, 1, 0.32, 1] }}
           className="w-full max-w-[1120px] mx-auto mt-14 sm:mt-[72px]"
         >

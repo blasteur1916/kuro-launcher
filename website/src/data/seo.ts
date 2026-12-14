@@ -51,6 +51,13 @@ export function getTagHref(tag: TagId): string {
   return `${getBasePrefix()}blog/tag/${tag}/`;
 }
 
+export type DownloadOs = "windows" | "macos" | "linux";
+
+/** Direct installer link; /download/* redirects to the latest GitHub release asset (see _redirects). */
+export function getDownloadHref(os: DownloadOs): string {
+  return `${getBasePrefix()}download/${os}`;
+}
+
 export function getArticleHref(id: ArticleId): string {
   return `${getBasePrefix()}blog/${id}/`;
 }

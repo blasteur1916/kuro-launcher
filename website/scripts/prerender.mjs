@@ -253,6 +253,33 @@ https://:version.:project.pages.dev/*
 `
   );
 
+  // Cloudflare Pages redirects: one-click installers, counted in Cloudflare analytics as /download/*
+  const latest = "https://github.com/blasteur1916/kuro-launcher/releases/latest/download";
+  write(
+    "_redirects",
+    `/download/windows ${latest}/Kuro-Windows-Setup.exe 302
+/download/macos ${latest}/Kuro-macOS.dmg 302
+/download/linux ${latest}/Kuro-Linux.AppImage 302
+/download https://github.com/blasteur1916/kuro-launcher/releases/latest 302
+`
+  );
+
+  // favicon.ico: browsers and Google request it at the root even with <link rel="icon">.
+  // An ICO file can wrap a PNG as-is, so the 32px icon only needs a 22-byte header.
+  const png = fs.readFileSync(path.join(distDir, "favicon-32.png"));
+  const ico = Buffer.alloc(22);
+  ico.writeUInt16LE(0, 0); // reserved
+  ico.writeUInt16LE(1, 2); // type: icon
+  ico.writeUInt16LE(1, 4); // one image
+  ico.writeUInt8(32, 6); // width
+  ico.writeUInt8(32, 7); // height
+  ico.writeUInt16LE(1, 10); // color planes
+  ico.writeUInt16LE(32, 12); // bits per pixel
+  ico.writeUInt32LE(png.length, 14);
+  ico.writeUInt32LE(22, 18); // image data offset
+  fs.writeFileSync(path.join(distDir, "favicon.ico"), Buffer.concat([ico, png]));
+  console.log("Generated: favicon.ico");
+
   // Styled 404 page (served by both GitHub Pages and Cloudflare Pages)
   write(
     "404.html",
