@@ -178,8 +178,8 @@ ${items}
 > Kuro (Kuro Desktop, Kuro Launcher) is a free all-in-one PC game launcher for Windows, macOS and Linux. It gathers Steam, Epic Games, Riot Games, Battle.net, Ubisoft Connect, EA App, GOG, Xbox / Microsoft Store, Rockstar Games Launcher, RecompLauncher, Prism Launcher and local .exe games into one library, with Medal-style auto-clips, zero-copy GPU instant replay, Kuro Boost, playtime stats and Discord Rich Presence. Built with Tauri v2 and Rust (~45 MB of RAM).
 
 - Website: ${feed.home}
-- Download: https://github.com/blasteur1916/kuro-launcher/releases/latest
-- Source code: https://github.com/blasteur1916/kuro-launcher
+- Download: https://github.com/Kurolauncher/kuro-launcher/releases/latest
+- Source code: https://github.com/Kurolauncher/kuro-launcher
 
 ## FAQ
 
@@ -254,13 +254,13 @@ https://:version.:project.pages.dev/*
   );
 
   // Cloudflare Pages redirects: one-click installers, counted in Cloudflare analytics as /download/*
-  const latest = "https://github.com/blasteur1916/kuro-launcher/releases/latest/download";
+  const latest = "https://github.com/Kurolauncher/kuro-launcher/releases/latest/download";
   write(
     "_redirects",
     `/download/windows ${latest}/Kuro-Windows-Setup.exe 302
 /download/macos ${latest}/Kuro-macOS.dmg 302
 /download/linux ${latest}/Kuro-Linux.AppImage 302
-/download https://github.com/blasteur1916/kuro-launcher/releases/latest 302
+/download https://github.com/Kurolauncher/kuro-launcher/releases/latest 302
 `
   );
 

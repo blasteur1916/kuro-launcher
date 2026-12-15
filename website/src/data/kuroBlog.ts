@@ -67,7 +67,7 @@ An all-in-one launcher doesn't replace those stores: they still handle purchases
 
 ## Step 1: install Kuro
 
-Download the latest release for Windows, macOS or Linux from the [download page on GitHub](https://github.com/blasteur1916/kuro-launcher/releases/latest). Kuro is free and updates itself silently afterwards.
+Download the latest release for Windows, macOS or Linux from the [download page on GitHub](https://github.com/Kurolauncher/kuro-launcher/releases/latest). Kuro is free and updates itself silently afterwards.
 
 ## Step 2: let it scan your stores
 
