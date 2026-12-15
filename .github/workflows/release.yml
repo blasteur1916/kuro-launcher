@@ -17,7 +17,30 @@ env:
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
 jobs:
+  # Only tags that point at a commit already on master can be released.
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - name: Tag must be on master
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin master
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "::error::$RELEASE_TAG is not on master. Merge into master through a PR first."
+            exit 1
+          fi
+
   publish-tauri:
+    needs: guard
+    # Waits for a manual "Approve" in Actions. The signing key only exists
+    # in this environment's secrets, so nothing else can sign a build.
+    environment: release
     strategy:
       fail-fast: false
       matrix:
@@ -34,6 +57,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          ref: ${{ env.RELEASE_TAG }}
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -124,7 +149,8 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           name: "Kuro ${{ env.RELEASE_TAG }}"
           body: "Kuro Desktop Launcher — Windows, macOS & Linux builds."
-          draft: false
+          # Draft: invisible to the in-app updater until the go-live job runs.
+          draft: true
           prerelease: false
           files: release-assets/*
 
@@ -158,8 +184,21 @@ jobs:
             updater/*.json > latest.json
           cat latest.json
 
-      - name: Publish latest.json
+      - name: Attach latest.json to the draft
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
+          draft: true
           files: latest.json
+
+  # Second approval: test the installers from the draft release first.
+  # Installed copies of Kuro only see the update after this job runs.
+  go-live:
+    needs: updater-manifest
+    environment: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$RELEASE_TAG" --repo "${{ github.repository }}" --draft=false --latest

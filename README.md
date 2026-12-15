@@ -4,7 +4,7 @@
   <p><strong>Every game you own in one clean launcher, with instant replay, auto-clips and a real-time performance boost.</strong></p>
 
   <p>
-    <a href="https://github.com/blasteur1916/kuro-launcher/releases"><strong>Download</strong></a> ·
+    <a href="https://github.com/Kurolauncher/kuro-launcher/releases"><strong>Download</strong></a> ·
     <a href="https://kurolauncher.xyz/"><strong>Website</strong></a> ·
     <a href="https://discord.gg/mnvFkqQ7j"><strong>Discord</strong></a> ·
     <a href="https://ko-fi.com/kurolauncher"><strong>Support on Ko-fi</strong></a>
@@ -126,7 +126,7 @@ and examples: [docs/plugins](docs/plugins/README.md).
 
 ## Install
 
-Download the latest version for your system from the [Releases page](https://github.com/blasteur1916/kuro-launcher/releases).
+Download the latest version for your system from the [Releases page](https://github.com/Kurolauncher/kuro-launcher/releases).
 Kuro then updates itself. Clips need **FFmpeg** on your `PATH`.
 
 ---

@@ -55,7 +55,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVGNDFDNzNEMUI4RjUzNTQKUldSVVU0OGJQY2RCNzl4OHA2SEh4Zk0rdVcycVlPVTZJVlJmQmZhWlRRNnJwSHl4Wk9ub2U0Y1gK",
       "endpoints": [
-        "https://github.com/blasteur1916/kuro-launcher/releases/latest/download/latest.json"
+        "https://github.com/Kurolauncher/kuro-launcher/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "quiet"

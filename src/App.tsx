@@ -1132,7 +1132,7 @@ export default function App() {
       current_version: update.currentVersion,
       latest_version: update.version,
       update_available: true,
-      release_url: `https://github.com/blasteur1916/kuro-launcher/releases/tag/v${update.version}`,
+      release_url: `https://github.com/Kurolauncher/kuro-launcher/releases/tag/v${update.version}`,
       download_url: null,
       asset_name: null,
       notes: update.body ?? "",
