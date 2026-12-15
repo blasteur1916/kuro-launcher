@@ -1,0 +1,11 @@
+{
+  "id": "starter",
+  "name": "Starter Template",
+  "version": "0.1.0",
+  "author": "you",
+  "description": "Copy me: a tab, settings, events, styles and a small overhaul in one file.",
+  "kind": "extension",
+  "main": "index.js",
+  "style": "style.css",
+  "api": 1
+}

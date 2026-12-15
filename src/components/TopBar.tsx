@@ -25,6 +25,7 @@ import { personaStateLabel, resolveImageSrc } from "../lib/tauri";
 import { PLATFORM_LABELS } from "../lib/platforms";
 import { fallbackArt } from "../lib/fallbackArt";
 import { getActiveLanguage, pickText, useI18n } from "../lib/i18n";
+import { usePluginRegistry } from "../plugins/host";
 
 interface TopBarProps {
   allGames: Game[];
@@ -160,6 +161,7 @@ export function TopBar({
   extra,
 }: TopBarProps) {
   const { pick } = useI18n();
+  const pluginItems = usePluginRegistry().topBar;
   const [profileOpen, setProfileOpen] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -325,6 +327,11 @@ export function TopBar({
       {/* Aligned Top-Right Pills + Home Search + Discreet Window Controls */}
       <header className="fixed top-4 right-[4vw] z-40 flex items-center gap-2.5 pointer-events-none">
         {extra}
+        {pluginItems.map(({ key, component: Item }) => (
+          <div key={key} className="pointer-events-auto">
+            <Item />
+          </div>
+        ))}
         {showGameAndProfile && (
           <div ref={searchContainerRef} className="pointer-events-auto relative">
             {/* Collapsed to an icon until used (click or Ctrl+K) */}
@@ -649,7 +656,7 @@ export function TopBar({
                               }
                               className={`inline-flex items-center gap-1.5 px-2.5 h-6 rounded-full text-[11px] font-medium transition ${
                                 active
-                                  ? "bg-white text-zinc-950 font-semibold"
+                                  ? "bg-accent text-zinc-950 font-semibold"
                                   : "bg-white/[0.06] text-white/65 hover:text-white hover:bg-white/[0.12]"
                               }`}
                             >

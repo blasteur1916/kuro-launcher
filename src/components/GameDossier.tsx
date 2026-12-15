@@ -273,7 +273,7 @@ export function GameDossier({
                       onClick={() => setAchFilter(id)}
                       className={`px-3 h-7 rounded-full text-[11px] font-medium transition ${
                         achFilter === id
-                          ? "bg-white text-zinc-950 font-semibold"
+                          ? "bg-accent text-zinc-950 font-semibold"
                           : "text-white/60 hover:text-white"
                       }`}
                     >

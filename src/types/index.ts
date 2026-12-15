@@ -15,7 +15,9 @@ export type GameSource =
   | "gog"
   | "xbox"
   | "roblox"
+  | "cartridges"
   | "hoyo"
+  | "kurogames"
   | "prism"
   | "curseforge"
   | "modrinth"
@@ -73,6 +75,16 @@ export interface CustomGame {
   hero_url: string | null;
   cover_url: string | null;
   last_played: number;
+  /** Linux: runner for a Windows .exe; null = the default one. */
+  runner?: string | null;
+}
+
+/** Something that can run a Windows .exe on Linux (see src-tauri/src/wine_runners.rs). */
+export interface WineRunner {
+  id: string;
+  name: string;
+  kind: "umu" | "wine" | "proton";
+  path: string | null;
 }
 
 export interface GameDetails {
@@ -121,6 +133,7 @@ export interface CaptureSettings {
   max_storage_gb: number;
   overlay_enabled: boolean;
   overlay_position: OverlayPosition;
+  clips_enabled: boolean;
 }
 
 export interface LauncherPreferences {
@@ -135,6 +148,7 @@ export interface LauncherPreferences {
   reduced_motion: boolean;
   default_sort: LibrarySortMode;
   hide_unplayed_quick: boolean;
+  hover_select?: boolean;
   minimize_on_launch: boolean;
   process_poll_secs: number;
   language?: AppLanguage;
@@ -165,6 +179,7 @@ export interface AppSettings {
   reduced_motion: boolean;
   default_sort: LibrarySortMode;
   hide_unplayed_quick: boolean;
+  hover_select?: boolean;
   minimize_on_launch: boolean;
   process_poll_secs: number;
   language?: AppLanguage;
@@ -176,9 +191,14 @@ export interface AppSettings {
   game_boost_profiles?: Record<string, string>;
   game_launch_args?: Record<string, string>;
   enabled_plugins?: string[];
+  enabled_user_plugins?: string[];
+  default_runner?: string;
   gamepad_enabled?: boolean;
   gamepad_home_shortcut?: boolean;
   collections?: GameCollection[];
+  dev_theme?: string;
+  dev_themes_unlocked?: boolean;
+  dev_theme_options?: Record<string, boolean>;
 }
 
 export interface SteamProfile {
@@ -361,7 +381,38 @@ export interface CacheCleanResult {
   sources_cleaned: string[];
 }
 
-export type ViewMode = "hero" | "library" | "captures" | "settings";
+/** Built-in pages, plus `plugin:<plugin id>/<tab id>` for tabs added by community plugins. */
+export type ViewMode = "hero" | "library" | "captures" | "settings" | `plugin:${string}`;
+
+/** A community plugin folder (see src-tauri/src/user_plugins.rs). */
+export interface UserPluginInfo {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  kind: "extension" | "overhaul";
+  api: number;
+  homepage: string | null;
+  dir: string;
+  enabled: boolean;
+  error: string | null;
+  /** Present when the plugin ships a Rust crate. */
+  native: NativePluginStatus | null;
+}
+
+export interface NativePluginStatus {
+  crate_dir: string;
+  binary: string;
+  built: boolean;
+  running: boolean;
+}
+
+export interface UserPluginSource {
+  id: string;
+  code: string;
+  style: string | null;
+}
 
 export interface PluginInfo {
   id: string;

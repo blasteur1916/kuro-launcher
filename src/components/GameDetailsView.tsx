@@ -248,7 +248,7 @@ export function GameDetailsView({
                         type="button"
                         onClick={() => setReqTab(t)}
                         className={`px-3 h-7 rounded-full text-xs font-semibold transition ${
-                          reqTab === t ? "bg-white text-zinc-950" : "text-white/60 hover:text-white"
+                          reqTab === t ? "bg-accent text-zinc-950" : "text-white/60 hover:text-white"
                         }`}
                       >
                         {t === "min"

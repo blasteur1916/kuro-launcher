@@ -1,0 +1,10 @@
+{
+  "id": "hello-tab",
+  "name": "Hello Tab",
+  "version": "1.0.0",
+  "author": "Kuro",
+  "description": "Adds a page with your most played games, a setting and a toast when a game exits.",
+  "kind": "extension",
+  "main": "index.js",
+  "api": 1
+}

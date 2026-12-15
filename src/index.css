@@ -1,3 +1,7 @@
+:root {
+  --accent: 255 255 255;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -73,4 +77,18 @@ html.pad-mode [data-pad-card]:focus > div:first-child {
 }
 .kuro-overlay-in {
   animation: kuro-overlay-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Logo glitch: RGB split + jitter, ~650ms */
+@keyframes logo-glitch {
+  0%, 100% { transform: none; filter: none; }
+  15% { transform: translate(-2px, 1px) skewX(-8deg); filter: drop-shadow(2px 0 #4ade80) drop-shadow(-2px 0 #ef4444); }
+  30% { transform: translate(2px, -1px); filter: drop-shadow(-2px 0 #4ade80) drop-shadow(2px 0 #ef4444); clip-path: inset(10% 0 40% 0); }
+  45% { transform: translate(-1px, 0) skewX(6deg); clip-path: inset(50% 0 5% 0); }
+  60% { transform: translate(1px, 1px); filter: drop-shadow(1px 0 #ef4444); clip-path: none; }
+  80% { transform: translate(0, -1px); filter: drop-shadow(-1px 0 #4ade80); }
+}
+.logo-glitch { animation: logo-glitch 650ms steps(6, end) 1; }
+@media (prefers-reduced-motion: reduce) {
+  .logo-glitch { animation: none; outline: 1px solid #4ade80; }
 }

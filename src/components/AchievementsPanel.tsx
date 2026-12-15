@@ -162,7 +162,7 @@ export function AchievementsPanel() {
                 type="button"
                 onClick={() => setSort(id)}
                 className={`h-7 px-3 rounded-full text-xs font-medium transition ${
-                  sort === id ? "bg-white text-zinc-950" : "text-white/60 hover:text-white"
+                  sort === id ? "bg-accent text-zinc-950" : "text-white/60 hover:text-white"
                 }`}
               >
                 {label}

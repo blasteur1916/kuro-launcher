@@ -42,7 +42,7 @@ export function Toast({ toast, onDismiss }: { toast: ToastMessage | null; onDism
                 toast.kind === "error"
                   ? "bg-red-500/15 text-red-300"
                   : toast.kind === "success"
-                    ? "bg-white text-zinc-950"
+                    ? "bg-accent text-zinc-950"
                     : "bg-white/10 text-white/80"
               }`}
             >

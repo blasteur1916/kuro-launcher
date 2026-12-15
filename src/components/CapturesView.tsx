@@ -36,6 +36,8 @@ interface CapturesViewProps {
   hasFriendsDock: boolean;
   hasDiscordWebhook: boolean;
   onToggleReplay: () => Promise<void>;
+  /** Installs missing deps and restarts the replay buffer; rejects with the reason. */
+  onRepairCapture: () => Promise<void>;
   onSaveClip: () => Promise<void>;
   onAddBookmark: () => Promise<void>;
   onTogglePin: (filename: string) => Promise<void>;
@@ -70,7 +72,9 @@ function friendlyEncoder(raw: string): { name: string; direct: boolean } {
       ? "AMD AMF"
       : u.includes("QSV")
         ? "Intel Quick Sync"
-        : u.includes("X264")
+        : u.includes("VAAPI")
+          ? "GPU (VAAPI)"
+          : u.includes("X264")
           ? "CPU (x264)"
           : raw;
   const codec = u.includes("AV1") ? " AV1" : u.includes("HEVC") ? " HEVC" : "";
@@ -130,6 +134,7 @@ export function CapturesView({
   takingScreen,
   hasDiscordWebhook,
   onToggleReplay,
+  onRepairCapture,
   onSaveClip,
   onAddBookmark,
   onTogglePin,
@@ -148,6 +153,20 @@ export function CapturesView({
   }, []);
   const { pick, locale } = useI18n();
   const platform = usePlatformInfo();
+  const [repair, setRepair] = useState<"idle" | "busy" | { error: string }>("idle");
+  const runRepair = async () => {
+    setRepair("busy");
+    try {
+      await onRepairCapture();
+      setRepair("idle");
+    } catch (e) {
+      setRepair({ error: String(e) });
+    }
+  };
+  const repairLabel =
+    repair === "busy"
+      ? pick("Réparation…", "Repairing…", "Reparando…", "Repariere…", "Naprawianie…")
+      : pick("Installer et réparer", "Install & repair", "Instalar y reparar", "Installieren & reparieren", "Zainstaluj i napraw");
   const [filter, setFilter] = useState<CaptureFilter>("all");
   const [gameFilter, setGameFilter] = useState<string>("ALL");
   const [previewItem, setPreviewItem] = useState<CaptureItem | null>(null);
@@ -239,7 +258,7 @@ export function CapturesView({
 
   const chip = (active: boolean) =>
     `h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition shrink-0 ${
-      active ? "bg-white text-zinc-950" : "bg-black/50 text-white/70 hover:text-white hover:bg-black/70"
+      active ? "bg-accent text-zinc-950" : "bg-black/50 text-white/70 hover:text-white hover:bg-black/70"
     }`;
   const totalSize = captures.reduce((s, c) => s + c.size_bytes, 0);
   const bufferPct = replayStatus.replay_duration > 0
@@ -268,6 +287,36 @@ export function CapturesView({
               {captures.length} {pick("captures", "captures", "capturas", "Aufnahmen", "nagrań")} · {formatSize(totalSize)}
             </p>
           </div>
+
+          {/* Recording needs ffmpeg: offer to install it */}
+          {platform && !platform.ffmpeg && (
+            <div className="mb-6 rounded-2xl bg-zinc-900 px-6 py-5 flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-white">
+                  {pick("FFmpeg manquant", "FFmpeg is missing", "Falta FFmpeg", "FFmpeg fehlt", "Brak FFmpeg")}
+                </p>
+                <p className="mt-1 text-xs text-white/50 leading-relaxed">
+                  {typeof repair === "object"
+                    ? repair.error
+                    : pick(
+                          "Kuro en a besoin pour enregistrer des clips et des captures.",
+                          "Kuro needs it to record clips and screenshots.",
+                          "Kuro lo necesita para grabar clips y capturas.",
+                          "Kuro braucht es für Clips und Screenshots.",
+                          "Kuro potrzebuje go do nagrywania klipów i zrzutów.",
+                        )}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={repair === "busy"}
+                onClick={() => void runRepair()}
+                className="h-10 px-5 rounded-full bg-white text-zinc-950 text-sm font-semibold disabled:opacity-60"
+              >
+                {repairLabel}
+              </button>
+            </div>
+          )}
 
           {/* Replay is always on: the bar only shows up when it stopped */}
           {platform?.replay_capture && !replayStatus.active && (
@@ -331,10 +380,10 @@ export function CapturesView({
                           )
                         : pick("FFmpeg est requis pour le replay.", "FFmpeg is required for replay.", "Se requiere FFmpeg.", "FFmpeg wird benötigt.", "Wymagany jest FFmpeg.")}
                   </div>
-                  {replayStatus.last_error && (
+                  {(typeof repair === "object" || replayStatus.last_error) && (
                     <div className="mt-1 flex items-center gap-1.5 text-xs text-white/55">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{replayStatus.last_error}</span>
+                      <span className="truncate">{typeof repair === "object" ? repair.error : replayStatus.last_error}</span>
                     </div>
                   )}
                 </div>
@@ -358,6 +407,16 @@ export function CapturesView({
                   >
                     {pick("Screenshot", "Screenshot", "Captura", "Screenshot", "Zrzut")}
                     {replayStatus.screenshot_hotkey && <Kbd>{replayStatus.screenshot_hotkey}</Kbd>}
+                  </button>
+                )}
+                {!replayStatus.active && (replayStatus.last_error || !replayStatus.ffmpeg_available) && (
+                  <button
+                    type="button"
+                    disabled={repair === "busy" || togglingReplay}
+                    onClick={() => void runRepair()}
+                    className="h-9 px-4 rounded-full text-sm font-semibold text-white bg-white/[0.08] hover:bg-white/[0.14] transition disabled:opacity-40"
+                  >
+                    {repairLabel}
                   </button>
                 )}
                 {!replayStatus.active && (
@@ -508,7 +567,7 @@ export function CapturesView({
                         onClick={() => setTrimMode((t) => !t)}
                         title={pick("Découper le clip", "Trim the clip", "Recortar el clip", "Clip zuschneiden", "Przytnij klip")}
                         className={`h-10 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium transition ${
-                          trimMode ? "bg-white text-zinc-950" : "bg-white/[0.08] hover:bg-white/[0.16] text-white/85 hover:text-white"
+                          trimMode ? "bg-accent text-zinc-950" : "bg-white/[0.08] hover:bg-white/[0.16] text-white/85 hover:text-white"
                         }`}
                       >
                         <Scissors className="w-4 h-4" strokeWidth={1.85} />

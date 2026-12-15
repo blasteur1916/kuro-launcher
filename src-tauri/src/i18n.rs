@@ -2,9 +2,12 @@
 //! Discord presence, game tags). The window sends the language it shows
 //! (`set_ui_language`); French gets French, every other language English.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 static FRENCH: AtomicBool = AtomicBool::new(false);
+/// Index into `LANGS` of the UI language, for strings translated in every language (tray).
+static LANG: AtomicU8 = AtomicU8::new(1);
+const LANGS: [&str; 5] = ["fr", "en", "es", "de", "pl"];
 
 fn is_french_code(lang: &str) -> bool {
     lang.trim().eq_ignore_ascii_case("fr")
@@ -12,6 +15,14 @@ fn is_french_code(lang: &str) -> bool {
 
 pub fn set_language(lang: &str) {
     FRENCH.store(is_french_code(lang), Ordering::Relaxed);
+    let code = lang.trim().to_ascii_lowercase();
+    let idx = LANGS.iter().position(|l| *l == code).unwrap_or(1);
+    LANG.store(idx as u8, Ordering::Relaxed);
+}
+
+/// Picks the string for the UI language: `[fr, en, es, de, pl]`.
+pub fn pick<'a>(texts: [&'a str; 5]) -> &'a str {
+    texts[LANG.load(Ordering::Relaxed) as usize]
 }
 
 pub fn is_french() -> bool {
@@ -31,8 +42,9 @@ macro_rules! tr {
 }
 
 #[tauri::command]
-pub fn set_ui_language(lang: String) {
+pub fn set_ui_language(app: tauri::AppHandle, lang: String) {
     set_language(&lang);
+    crate::tray::refresh(&app);
 }
 
 #[cfg(test)]

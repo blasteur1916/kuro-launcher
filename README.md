@@ -64,6 +64,12 @@ It is built with Tauri and Rust: a small native app, not an Electron wrapper.
 | Mods | Thunderstore Mod Manager and r2modman: each mod profile becomes a library entry that starts the game modded |
 | Emulators | RetroArch (from its playlists), Dolphin (GameCube / Wii), PCSX2 (PlayStation 2) |
 
+### Community plugins
+Write your own in JavaScript: new pages in the navigation, settings, reactions to games starting and
+exiting, or an **overhaul** that restyles Kuro and replaces its navigation, Start page and library.
+Drop the plugin folder into the plugins folder and turn it on in Settings → Plugins. Guide, API reference
+and examples: [docs/plugins](docs/plugins/README.md).
+
 ### Instant replay and auto-clips
 - **Always recording, nearly free:** the replay buffer is captured and encoded on the GPU (NVENC, AMF or
   Quick Sync, in H.264, HEVC or AV1). Press **F9** to save the last 10 s to 10 min (your choice).

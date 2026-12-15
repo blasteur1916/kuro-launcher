@@ -25,6 +25,8 @@ interface BigScreenViewProps {
   onStop: (game: Game) => void;
   onToggleFavorite: (game: Game) => void;
   onExit: () => void;
+  /** Mouse hover focuses the card; off, only a click or controller/keyboard focus does. */
+  hoverSelect?: boolean;
 }
 
 /** Fullscreen, controller-first library: one focused game on top, shelves below. */
@@ -37,6 +39,7 @@ export function BigScreenView({
   onStop,
   onToggleFavorite,
   onExit,
+  hoverSelect = false,
 }: BigScreenViewProps) {
   const { pick, lang } = useI18n();
   const [tab, setTab] = useState<"home" | "library">("home");
@@ -149,7 +152,7 @@ export function BigScreenView({
           pointAt();
           e.currentTarget.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
         }}
-        onMouseEnter={pointAt}
+        onMouseEnter={hoverSelect ? pointAt : undefined}
         onClick={() => selectCard(game)}
         title={game.name}
         className={`group relative shrink-0 aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 outline-none transition-[transform,box-shadow] duration-200 ${
@@ -176,7 +179,7 @@ export function BigScreenView({
       data-pad-skip
       onClick={() => setTab(id)}
       className={`px-4 h-9 rounded-full text-sm font-semibold transition ${
-        tab === id ? "bg-white text-zinc-950" : "text-white/60 hover:text-white"
+        tab === id ? "bg-accent text-zinc-950" : "text-white/60 hover:text-white"
       }`}
     >
       {label}

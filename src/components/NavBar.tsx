@@ -3,7 +3,6 @@ import { motion } from "framer-motion";
 import { Users } from "lucide-react";
 import type { SteamProfile, ViewMode } from "../types";
 import { personaStateLabel, resolveImageSrc } from "../lib/tauri";
-import { usePlatformInfo } from "../lib/platformInfo";
 import { useI18n } from "../lib/i18n";
 import { BrandLogo } from "./BrandLogo";
 
@@ -11,18 +10,23 @@ import { BrandLogo } from "./BrandLogo";
 export function NavBar({
   activeView,
   onSelectView,
+  onLogoTap,
+  logoGlitch = false,
+  pluginTabs = [],
 }: {
   activeView: ViewMode;
   onSelectView: (view: ViewMode) => void;
+  onLogoTap?: () => void;
+  logoGlitch?: boolean;
+  pluginTabs?: { view: ViewMode; label: string }[];
 }) {
   const { pick } = useI18n();
-  const platform = usePlatformInfo();
   const items: { id: ViewMode; label: string }[] = [
     { id: "hero", label: pick("Accueil", "Home", "Inicio", "Start", "Start") },
     { id: "library", label: pick("Bibliothèque", "Library", "Biblioteca", "Bibliothek", "Biblioteka") },
-    ...(platform && (platform.replay_capture || platform.screenshot)
-      ? [{ id: "captures" as ViewMode, label: pick("Clips", "Clips", "Clips", "Clips", "Klipy") }]
-      : []),
+    // Always shown: saved clips stay viewable even when recording isn't available here
+    { id: "captures", label: pick("Clips", "Clips", "Clips", "Clips", "Klipy") },
+    ...pluginTabs.map((t) => ({ id: t.view, label: t.label })),
     { id: "settings", label: pick("Paramètres", "Settings", "Ajustes", "Einstellungen", "Ustawienia") },
   ];
 
@@ -30,8 +34,11 @@ export function NavBar({
     <nav className="fixed top-4 left-[4vw] z-40 flex items-center gap-5 pointer-events-none">
       <button
         type="button"
-        onClick={() => onSelectView("hero")}
-        className="pointer-events-auto text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.75)]"
+        onClick={() => {
+          onLogoTap?.();
+          onSelectView("hero");
+        }}
+        className={`pointer-events-auto text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.75)] ${logoGlitch ? "logo-glitch" : ""}`}
         title="Kuro"
       >
         <BrandLogo className="w-8 h-8" />
@@ -54,7 +61,7 @@ export function NavBar({
                 <motion.span
                   layoutId="nav-pill"
                   transition={{ type: "spring", stiffness: 460, damping: 36 }}
-                  className="absolute inset-0 rounded-full bg-white"
+                  className="absolute inset-0 rounded-full bg-accent"
                 />
               )}
               <span className="relative">{item.label}</span>

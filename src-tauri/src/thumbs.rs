@@ -59,15 +59,68 @@ fn thumb_path(dir: &Path, src: &Path, width: u32) -> Option<PathBuf> {
     Some(dir.join(format!("{:016x}.{ext}", h.finish())))
 }
 
+/// Cache file for a remote (https) image at `width`.
+fn remote_thumb_path(dir: &Path, url: &str, width: u32) -> PathBuf {
+    let mut h = DefaultHasher::new();
+    (url, width).hash(&mut h);
+    dir.join(format!("r{:016x}.jpg", h.finish()))
+}
+
+fn http() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .unwrap_or_default()
+    })
+}
+
+/// Downloads `url` once and stores it downscaled. A failed download leaves a
+/// `.miss` marker so art that doesn't exist (404) isn't fetched on every scan.
+fn generate_remote(url: &str, dst: &Path, width: u32) -> Result<(), String> {
+    let bytes = tauri::async_runtime::block_on(async {
+        let res = http().get(url).send().await.map_err(|e| e.to_string())?;
+        if !res.status().is_success() {
+            return Err(res.status().to_string());
+        }
+        res.bytes().await.map_err(|e| e.to_string())
+    });
+    let bytes = match bytes {
+        Ok(b) => b,
+        Err(e) => {
+            let _ = fs::write(dst.with_extension("miss"), b"");
+            return Err(e);
+        }
+    };
+    let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+    let thumb = if img.width() > width { img.thumbnail(width, u32::MAX) } else { img };
+    let tmp = dst.with_extension("tmp");
+    let mut out = fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82)
+        .encode_image(&thumb.to_rgb8())
+        .map_err(|e| e.to_string())?;
+    fs::rename(&tmp, dst).map_err(|e| e.to_string())
+}
+
 fn generate(src: &Path, dst: &Path, width: u32) -> Result<(), String> {
-    let (w, _) = image::image_dimensions(src).map_err(|e| e.to_string())?;
-    if w <= width {
+    // Steam's cache has PNGs named .jpg: sniff the format instead of trusting the extension.
+    let reader = || -> Result<image::ImageReader<std::io::BufReader<fs::File>>, String> {
+        image::ImageReader::open(src)
+            .and_then(|r| r.with_guessed_format())
+            .map_err(|e| e.to_string())
+    };
+    let r = reader()?;
+    // TIFF (Cartridges covers) and GIF are re-encoded even when small: the webview may not show them.
+    let web_format = matches!(r.format(), Some(image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP));
+    let (w, _) = r.into_dimensions().map_err(|e| e.to_string())?;
+    if w <= width && web_format {
         // Already small: reuse the original by copying so the cache lookup stays uniform
         fs::copy(src, dst).map_err(|e| e.to_string())?;
         return Ok(());
     }
-    let img = image::open(src).map_err(|e| e.to_string())?;
-    let thumb = img.thumbnail(width, u32::MAX);
+    let img = reader()?.decode().map_err(|e| e.to_string())?;
+    let thumb = if w > width { img.thumbnail(width, u32::MAX) } else { img };
     let tmp = dst.with_extension("tmp");
     if dst.extension().and_then(|e| e.to_str()) == Some("png") {
         thumb
@@ -104,9 +157,23 @@ fn run_worker(app: AppHandle) {
         let Some((src, width)) = job else {
             break;
         };
-        if let Some(dst) = thumb_path(&dir, &src, width) {
-            if !dst.exists() && generate(&src, &dst, width).is_ok() {
+        let url = src.to_str().filter(|s| s.starts_with("https://"));
+        let dst = match url {
+            Some(url) => Some(remote_thumb_path(&dir, url, width)),
+            None => thumb_path(&dir, &src, width),
+        };
+        if let Some(dst) = dst {
+            let ok = !dst.exists()
+                && match url {
+                    Some(url) => generate_remote(url, &dst, width).is_ok(),
+                    None => generate(&src, &dst, width).is_ok(),
+                };
+            if ok {
                 made += 1;
+                // Swap finished art in while the rest is still being made.
+                if made % 40 == 0 {
+                    let _ = app.emit("thumbs-updated", made);
+                }
             }
         }
     }
@@ -115,20 +182,30 @@ fn run_worker(app: AppHandle) {
     }
 }
 
-/// The cached thumbnail for a local image, or the original path while it is still being made.
+/// The cached thumbnail for a local image or an https URL (downloaded once and
+/// kept on disk), or the original while it is still being made.
 pub fn cached_or_queue(app: &AppHandle, path: &str, width: u32) -> String {
-    if path.is_empty() || is_remote_or_inline(path) {
+    if path.is_empty() || (is_remote_or_inline(path) && !path.starts_with("https://")) {
         return path.to_string();
     }
     let src = PathBuf::from(path);
     let Some(dir) = cache_dir(app) else {
         return path.to_string();
     };
-    if src.starts_with(&dir) || !src.is_file() {
-        return path.to_string();
-    }
-    let Some(dst) = thumb_path(&dir, &src, width) else {
-        return path.to_string();
+    let dst = if path.starts_with("https://") {
+        let dst = remote_thumb_path(&dir, path, width);
+        if dst.with_extension("miss").exists() {
+            return path.to_string();
+        }
+        dst
+    } else {
+        if src.starts_with(&dir) || !src.is_file() {
+            return path.to_string();
+        }
+        let Some(dst) = thumb_path(&dir, &src, width) else {
+            return path.to_string();
+        };
+        dst
     };
     if dst.exists() {
         return dst.to_string_lossy().to_string();

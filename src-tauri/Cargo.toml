@@ -18,7 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2"
@@ -40,4 +40,4 @@ libc = "0.2"
 [dependencies.image]
 version = "0.25"
 default-features = false
-features = ["jpeg", "png", "webp"]
+features = ["jpeg", "png", "webp", "tiff", "gif"]

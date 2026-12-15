@@ -145,11 +145,11 @@ const PLUGINS: &[PluginDef] = &[
     },
     PluginDef {
         id: PLUGIN_THUNDERSTORE,
-        name: "Thunderstore / r2modman",
+        name: "Thunderstore / r2modman / Gale",
         category: "modding",
         windows: true,
         macos: false,
-        linux: false,
+        linux: true,
         direct_launch: true,
     },
     PluginDef {

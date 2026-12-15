@@ -71,6 +71,9 @@ pub struct CustomGame {
     /// The store was already searched for this game (found or not).
     #[serde(default)]
     pub metadata_checked: bool,
+    /// Linux: runner for a Windows .exe (see wine_runners.rs); None = the default one.
+    #[serde(default)]
+    pub runner: Option<String>,
 }
 
 fn default_clip_hotkey() -> String {
@@ -174,6 +177,10 @@ pub struct CaptureSettings {
     pub overlay_enabled: bool,
     #[serde(default = "default_overlay_position")]
     pub overlay_position: String,
+    /// Master switch for everything clip-related: replay buffer, clip and
+    /// bookmark hotkeys, auto-clips. Screenshots keep working.
+    #[serde(default = "default_true")]
+    pub clips_enabled: bool,
 }
 
 impl Default for CaptureSettings {
@@ -204,6 +211,7 @@ impl Default for CaptureSettings {
             max_storage_gb: 0,
             overlay_enabled: true,
             overlay_position: default_overlay_position(),
+            clips_enabled: true,
         }
     }
 }
@@ -283,6 +291,9 @@ pub struct AppSettings {
     pub language: String,
     #[serde(default)]
     pub hide_unplayed_quick: bool,
+    /// Hovering a game card selects it (swaps the backdrop / focus). Off by default.
+    #[serde(default)]
+    pub hover_select: bool,
     #[serde(default)]
     pub minimize_on_launch: bool,
     #[serde(default = "default_poll_secs")]
@@ -306,6 +317,12 @@ pub struct AppSettings {
     /// Optional plugins turned on by the user (see plugins.rs).
     #[serde(default)]
     pub enabled_plugins: Vec<String>,
+    /// Community plugins turned on by the user (see user_plugins.rs).
+    #[serde(default)]
+    pub enabled_user_plugins: Vec<String>,
+    /// Linux: default runner for Windows .exe custom games ("" = auto).
+    #[serde(default)]
+    pub default_runner: String,
     /// Controller navigation in the launcher UI.
     #[serde(default = "default_true")]
     pub gamepad_enabled: bool,
@@ -315,6 +332,14 @@ pub struct AppSettings {
     /// The player's own library categories, like Steam collections.
     #[serde(default)]
     pub collections: Vec<GameCollection>,
+    /// Active dev theme id (src/themes/dev/<id>); empty = default look.
+    #[serde(default)]
+    pub dev_theme: String,
+    #[serde(default)]
+    pub dev_themes_unlocked: bool,
+    /// Per-theme toggles, keyed "<theme>.<option>".
+    #[serde(default)]
+    pub dev_theme_options: HashMap<String, bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -354,6 +379,7 @@ impl Default for AppSettings {
             default_sort: default_sort(),
             language: default_language(),
             hide_unplayed_quick: false,
+            hover_select: false,
             minimize_on_launch: false,
             process_poll_secs: default_poll_secs(),
             auto_update: true,
@@ -364,9 +390,14 @@ impl Default for AppSettings {
             game_boost_profiles: HashMap::new(),
             game_launch_args: HashMap::new(),
             enabled_plugins: Vec::new(),
+            enabled_user_plugins: Vec::new(),
+            default_runner: String::new(),
             gamepad_enabled: true,
             gamepad_home_shortcut: true,
             collections: Vec::new(),
+            dev_theme: String::new(),
+            dev_themes_unlocked: false,
+            dev_theme_options: HashMap::new(),
         }
     }
 }
@@ -384,6 +415,8 @@ pub struct PreferencesPayload {
     pub reduced_motion: bool,
     pub default_sort: String,
     pub hide_unplayed_quick: bool,
+    #[serde(default)]
+    pub hover_select: bool,
     pub minimize_on_launch: bool,
     pub process_poll_secs: u32,
     #[serde(default = "default_language")]

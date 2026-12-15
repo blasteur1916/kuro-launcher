@@ -1,5 +1,7 @@
 mod bench;
 mod capture;
+mod an_anime;
+mod cartridges;
 mod commands;
 mod diagnostics;
 mod discord_rpc;
@@ -25,6 +27,10 @@ mod steam_accounts;
 mod protect;
 mod storage;
 mod thumbs;
+mod tray;
+mod user_plugins;
+mod native_plugins;
+mod wine_runners;
 mod valorant;
 mod vdf;
 mod watcher;
@@ -35,7 +41,7 @@ use commands::{
     copy_capture_to_clipboard, delete_capture, download_and_install_update, open_release_page, get_boost_status, get_clip_waveform,
     get_discord_rpc_status, get_epic_path, get_launcher_diagnostics, export_launcher_diagnostics, get_game_achievements, get_game_details, get_games,
     get_hd_backdrop, get_latest_overlay_toast, get_playtime_analytics, get_replay_status,
-    debug_log, get_debug_log_path, get_platform_info, get_gamepad_status, get_plugins, get_running_games, get_settings, get_steam_path, get_steam_social, get_uninstalled_steam_games, install_cs2_gsi,
+    debug_log, get_debug_log_path, get_platform_info, install_ffmpeg, repair_capture, update_dev_theme, get_gamepad_status, get_plugins, get_running_games, get_settings, get_steam_path, get_steam_social, get_uninstalled_steam_games, install_cs2_gsi,
     install_dota2_gsi, install_steam_game, launch_game, list_audio_devices, list_captures, open_app_data_folder,
     open_captures_folder, open_game_folder, remove_custom_game, rename_capture,
     reset_custom_heroes, restore_boost, run_manual_boost, save_replay_clip, save_settings,
@@ -69,8 +75,11 @@ pub fn run() {
             let _ = capture::sync_global_shortcuts(&handle, &settings.capture);
             gamepad::apply_settings(settings.gamepad_enabled, settings.gamepad_home_shortcut);
             gamepad::start_gamepad_thread(handle.clone());
-            // Replay is always on: clips must never miss a moment.
-            {
+            if let Err(e) = tray::init(&handle) {
+                eprintln!("tray icon unavailable: {e}");
+            }
+            // Replay stays on while clipping is enabled: clips must never miss a moment.
+            if settings.capture.clips_enabled {
                 let bg = handle.clone();
                 std::thread::spawn(move || {
                     let _ = capture::start_replay_buffer(&bg);
@@ -118,6 +127,15 @@ pub fn run() {
             save_settings,
             get_plugins,
             set_plugin_enabled,
+            user_plugins::list_user_plugins,
+            user_plugins::set_user_plugin_enabled,
+            user_plugins::read_user_plugin,
+            user_plugins::open_user_plugins_folder,
+            native_plugins::native_plugin_call,
+            native_plugins::native_plugin_stop,
+            native_plugins::build_native_plugin,
+            commands::list_wine_runners,
+            commands::set_wine_runner,
             get_gamepad_status,
             update_gamepad_settings,
             update_preferences,
@@ -150,6 +168,9 @@ pub fn run() {
             install_dota2_gsi,
             list_audio_devices,
             get_platform_info,
+            install_ffmpeg,
+            repair_capture,
+            update_dev_theme,
             debug_log,
             get_debug_log_path,
             get_replay_status,
@@ -180,6 +201,8 @@ pub fn run() {
             commands::set_streamable_account,
             commands::get_pc_games,
             commands::set_custom_cover,
+            commands::steamgriddb_get,
+            tray::set_tray_recent,
             commands::get_game_install_info,
             commands::get_protondb_summary,
             commands::open_link,
@@ -196,6 +219,7 @@ pub fn run() {
         if let tauri::RunEvent::Exit = event {
             capture::stop_replay_buffer_process();
             discord_rpc::disconnect_discord_rpc();
+            native_plugins::kill_all();
             let _ = optimizer::restore_after_game();
         }
     });

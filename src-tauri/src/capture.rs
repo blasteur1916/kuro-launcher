@@ -224,9 +224,10 @@ fn remove_meta_entry(dir: &Path, filename: &str) {
 
 /// Probing spawns a process, and replay status is polled during games: a hit
 /// is remembered for good, a miss is retried every 30s (ffmpeg may get installed).
+static FFMPEG_PROBE: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
+
 pub fn is_ffmpeg_available() -> bool {
-    static PROBE: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
-    let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut probe = FFMPEG_PROBE.lock().unwrap_or_else(|e| e.into_inner());
     match *probe {
         Some((true, _)) => return true,
         Some((false, at)) if at.elapsed() < Duration::from_secs(30) => return false,
@@ -324,33 +325,57 @@ fn video_input_args(fps: &str, draw_mouse: &str) -> Vec<String> {
     #[cfg(target_os = "linux")]
     {
         let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".to_string());
-        return vec![
-            "-f".into(),
-            "x11grab".into(),
-            "-thread_queue_size".into(),
-            "256".into(),
-            "-framerate".into(),
-            fps.into(),
-            "-draw_mouse".into(),
-            draw_mouse.into(),
-            "-i".into(),
-            display,
-        ];
+        let mut args: Vec<String> = vec!["-f".into(), "x11grab".into()];
+        args.extend(input_queue_args("256"));
+        args.extend(["-framerate".into(), fps.into(), "-draw_mouse".into(), draw_mouse.into()]);
+        // Only the primary monitor: the whole X screen spans every monitor
+        // (5120 px wide for two 1440p ones), too wide for GPU encoders and heavy for x264.
+        let source = match primary_monitor() {
+            Some((w, h, x, y)) => {
+                args.extend(["-video_size".into(), format!("{w}x{h}")]);
+                format!("{display}+{x},{y}")
+            }
+            None => display,
+        };
+        args.extend(["-i".into(), source]);
+        return args;
     }
     #[cfg(not(target_os = "linux"))]
     {
-        vec![
-            "-f".into(),
-            "gdigrab".into(),
-            "-thread_queue_size".into(),
-            "256".into(),
+        let mut args: Vec<String> = vec!["-f".into(), "gdigrab".into()];
+        args.extend(input_queue_args("256"));
+        args.extend([
             "-framerate".into(),
             fps.into(),
             "-draw_mouse".into(),
             draw_mouse.into(),
             "-i".into(),
             "desktop".into(),
-        ]
+        ]);
+        args
+    }
+}
+
+static INPUT_QUEUE_SUPPORTED: Mutex<Option<bool>> = Mutex::new(None);
+
+/// `-thread_queue_size` for an input, when this ffmpeg still takes it there
+/// (FFmpeg 9 made it a muxer-only option and rejects it before `-i`).
+fn input_queue_args(size: &str) -> Vec<String> {
+    let mut cached = INPUT_QUEUE_SUPPORTED.lock().unwrap_or_else(|e| e.into_inner());
+    let supported = *cached.get_or_insert_with(|| {
+        Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-thread_queue_size", "8", "-f", "lavfi", "-i", "nullsrc", "-frames:v", "1", "-f", "null", "-"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .no_window()
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    });
+    if supported {
+        vec!["-thread_queue_size".into(), size.into()]
+    } else {
+        Vec::new()
     }
 }
 
@@ -358,27 +383,21 @@ fn video_input_args(fps: &str, draw_mouse: &str) -> Vec<String> {
 fn audio_input_args(device: &str) -> Vec<String> {
     #[cfg(target_os = "linux")]
     {
-        vec![
-            "-thread_queue_size".into(),
-            "512".into(),
-            "-f".into(),
-            "pulse".into(),
-            "-i".into(),
-            device.to_string(),
-        ]
+        let mut args = input_queue_args("512");
+        args.extend(["-f".into(), "pulse".into(), "-i".into(), device.to_string()]);
+        args
     }
     #[cfg(not(target_os = "linux"))]
     {
-        vec![
-            "-f".into(),
-            "dshow".into(),
-            "-thread_queue_size".into(),
-            "512".into(),
+        let mut args: Vec<String> = vec!["-f".into(), "dshow".into()];
+        args.extend(input_queue_args("512"));
+        args.extend([
             "-audio_buffer_size".into(),
             "50".into(),
             "-i".into(),
             format!("audio={device}"),
-        ]
+        ]);
+        args
     }
 }
 
@@ -679,6 +698,17 @@ fn encoder_candidates_for_codec(codec: &str, cq: &str) -> Vec<(&'static str, &'s
             "speed".into(),
         ],
     ));
+    // Linux AMD / Intel (and NVIDIA through nvidia-vaapi-driver): the GPU's VAAPI encoder.
+    #[cfg(target_os = "linux")]
+    {
+        let vaapi = |label: &'static str, enc: &str| (label, "vaapi", vec!["-c:v".into(), enc.into(), "-qp".into(), cq.into(), "-bf".into(), "0".into()]);
+        match codec {
+            "av1" => list.push(vaapi("AV1 VAAPI", "av1_vaapi")),
+            "hevc" => list.push(vaapi("HEVC VAAPI", "hevc_vaapi")),
+            _ => {}
+        }
+        list.push(vaapi("VAAPI", "h264_vaapi"));
+    }
     list.push((
         "x264",
         "x264",
@@ -703,9 +733,55 @@ fn primary_screen_height() -> Option<u32> {
     u32::try_from(h).ok().filter(|h| *h > 0)
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+fn primary_screen_height() -> Option<u32> {
+    primary_monitor().map(|(_, h, _, _)| h)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn primary_screen_height() -> Option<u32> {
     None
+}
+
+/// (width, height, x, y) of the primary monitor, from `xrandr --listmonitors`.
+#[cfg(target_os = "linux")]
+fn primary_monitor() -> Option<(u32, u32, i32, i32)> {
+    let out = Command::new("xrandr").arg("--listmonitors").stderr(Stdio::null()).output().ok()?;
+    parse_primary_monitor(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// " 0: +*DP-3 2560/600x1440/330+0+0  DP-3": the `*` marks the primary one;
+/// falls back to the first monitor.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_primary_monitor(raw: &str) -> Option<(u32, u32, i32, i32)> {
+    let monitors: Vec<(bool, &str)> = raw
+        .lines()
+        .filter_map(|l| {
+            let mut parts = l.split_whitespace();
+            parts.next().filter(|idx| idx.ends_with(':'))?;
+            let name = parts.next()?;
+            Some((name.contains('*'), parts.next()?))
+        })
+        .collect();
+    let geom = monitors.iter().find(|(p, _)| *p).or(monitors.first())?.1;
+    let (size, pos) = geom.split_once('+')?;
+    let (w, h) = size.split_once('x')?;
+    let (x, y) = pos.split_once('+')?;
+    let num = |v: &str| v.split('/').next()?.parse::<u32>().ok();
+    Some((num(w)?, num(h)?, x.parse().ok()?, y.parse().ok()?))
+}
+
+/// First DRM render node, for VAAPI encoding.
+#[cfg(target_os = "linux")]
+fn vaapi_device() -> Option<String> {
+    let mut nodes: Vec<String> = fs::read_dir("/dev/dri")
+        .ok()?
+        .flatten()
+        .map(|e| e.path().to_string_lossy().to_string())
+        .filter(|p| p.contains("renderD"))
+        .collect();
+    nodes.sort();
+    nodes.into_iter().next()
 }
 
 /// Audio part of the filter graph: `(input args, filter chains, output maps)`.
@@ -809,12 +885,23 @@ fn build_video_pipelines(
 
         // 3) gdigrab (Windows) / x11grab (Linux).
         for (enc_label, family, enc_args) in &encoders {
-            let mut args = video_input_args(&fps_str, draw_mouse);
+            let mut args = Vec::new();
+            let mut upload = "";
+            if *family == "vaapi" {
+                #[cfg(target_os = "linux")]
+                let device = vaapi_device();
+                #[cfg(not(target_os = "linux"))]
+                let device: Option<String> = None;
+                let Some(device) = device else { continue };
+                args.extend(["-vaapi_device".into(), device]);
+                upload = ",hwupload";
+            }
+            args.extend(video_input_args(&fps_str, draw_mouse));
             let (inputs, mut fc_parts, maps) = audio_graph(1, sys, mic, mic_ns);
             args.extend(inputs);
-            let pix = if *family == "qsv" { "nv12" } else { "yuv420p" };
+            let pix = if matches!(*family, "qsv" | "vaapi") { "nv12" } else { "yuv420p" };
             let scale = scale_opt.map(|sc| format!("{sc},")).unwrap_or_default();
-            fc_parts.insert(0, format!("[0:v]{scale}format={pix},setpts=PTS-STARTPTS[vout]"));
+            fc_parts.insert(0, format!("[0:v]{scale}format={pix}{upload},setpts=PTS-STARTPTS[vout]"));
             args.extend(["-filter_complex".into(), fc_parts.join(";")]);
             args.extend(["-map".into(), "[vout]".into()]);
             args.extend(maps);
@@ -842,7 +929,26 @@ fn build_video_pipelines(
     out
 }
 
+/// "Install & repair": installs ffmpeg if missing, forgets cached ffmpeg probes
+/// and the last working pipeline, then restarts the replay buffer from scratch.
+pub fn repair_capture(app: &AppHandle) -> Result<ReplayStatus, String> {
+    if crate::platform::install_ffmpeg()? {
+        return Err(crate::tr!(
+            "FFmpeg installé : redémarre Kuro pour l'utiliser",
+            "FFmpeg installed: restart Kuro to use it"
+        ));
+    }
+    *FFMPEG_PROBE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *INPUT_QUEUE_SUPPORTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *LAST_GOOD_PIPELINE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    stop_replay_buffer(app);
+    start_replay_buffer(app)
+}
+
 pub fn start_replay_buffer(app: &AppHandle) -> Result<ReplayStatus, String> {
+    if !load_settings(app).capture.clips_enabled {
+        return Err(clips_off_error());
+    }
     if !is_ffmpeg_available() {
         let mut g = state_mutex().lock().unwrap_or_else(|e| e.into_inner());
         g.last_error = Some(crate::tr!("FFmpeg introuvable dans le PATH système", "FFmpeg was not found in the system PATH"));
@@ -1104,6 +1210,9 @@ pub fn save_replay_clip_with_meta(
     trigger_label: Option<String>,
     until: Option<SystemTime>,
 ) -> Result<CaptureItem, String> {
+    if !load_settings(app).capture.clips_enabled {
+        return Err(clips_off_error());
+    }
     let status = get_replay_status(app);
     if !status.active {
         return Err(crate::tr!("Activez d'abord le Replay pour sauvegarder un clip", "Turn on Replay first to save a clip"));
@@ -1320,6 +1429,36 @@ pub fn save_replay_clip_with_meta(
             Err(crate::tr!("Échec de l'exportation du clip", "Clip export failed"))
         }
     }
+}
+
+fn clips_off_error() -> String {
+    crate::tr!("Les clips sont désactivés", "Clipping is turned off")
+}
+
+/// Turns every clip feature on or off at once (settings view and tray).
+pub fn set_clips_enabled(app: &AppHandle, enabled: bool) -> Result<crate::models::AppSettings, String> {
+    let mut settings = load_settings(app);
+    settings.capture.clips_enabled = enabled;
+    crate::storage::save_settings_to_disk(app, &settings)?;
+    apply_clips_enabled(app, &settings.capture);
+    let _ = app.emit("capture-settings-changed", settings.clone());
+    Ok(settings)
+}
+
+/// Starts or stops the replay buffer and hotkeys to match `clips_enabled`.
+pub fn apply_clips_enabled(app: &AppHandle, settings: &CaptureSettings) {
+    let _ = sync_global_shortcuts(app, settings);
+    if settings.clips_enabled {
+        let bg = app.clone();
+        std::thread::spawn(move || {
+            let _ = start_replay_buffer(&bg);
+            let _ = bg.emit("replay-status-changed", get_replay_status(&bg));
+        });
+    } else {
+        let status = stop_replay_buffer(app);
+        let _ = app.emit("replay-status-changed", status);
+    }
+    crate::tray::refresh(app);
 }
 
 pub fn save_replay_clip(app: &AppHandle) -> Result<CaptureItem, String> {
@@ -2508,9 +2647,10 @@ pub fn sync_global_shortcuts(app: &AppHandle, settings: &CaptureSettings) -> Res
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
 
-    let clip_str = settings.clip_hotkey.trim();
+    // With clipping off only the screenshot hotkey stays registered.
+    let clip_str = if settings.clips_enabled { settings.clip_hotkey.trim() } else { "" };
     let screen_str = settings.screenshot_hotkey.trim();
-    let bm_str = settings.bookmark_hotkey.trim();
+    let bm_str = if settings.clips_enabled { settings.bookmark_hotkey.trim() } else { "" };
 
     if !clip_str.is_empty() && clip_str.eq_ignore_ascii_case(screen_str) {
         return Err(crate::tr!("Les raccourcis Clip et Screenshot doivent être différents", "The Clip and Screenshot hotkeys must be different"));
@@ -2583,76 +2723,80 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut) {
                 },
             );
         } else if is_clip {
-            match save_replay_clip(&app_handle) {
-                Ok(item) => {
-                    overlay::show_overlay_notification(
-                        &app_handle,
-                        "clip",
-                        crate::tr!("Clip sauvegardé", "Clip saved"),
-                        item.game_name
-                            .clone()
-                            .unwrap_or_else(|| item.filename.clone()),
-                    );
-                    let _ = app_handle.emit("capture-created", item);
-                    let _ = app_handle.emit(
-                        "capture-notice",
-                        CaptureNoticePayload {
-                            message: crate::tr!("Clip sauvegardé", "Clip saved"),
-                            kind: "clip".to_string(),
-                            play_sound: sound,
-                        },
-                    );
-                }
-                Err(err) => {
-                    let _ = app_handle.emit(
-                        "capture-notice",
-                        CaptureNoticePayload {
-                            message: err,
-                            kind: "error".to_string(),
-                            play_sound: false,
-                        },
-                    );
-                }
-            }
+            save_clip_with_feedback(&app_handle);
         } else if is_screen {
-            match take_screenshot(&app_handle) {
-                Ok(item) => {
-                    overlay::show_overlay_notification(
-                        &app_handle,
-                        "screenshot",
-                        crate::tr!("Screenshot enregistré", "Screenshot saved"),
-                        item.game_name
-                            .clone()
-                            .unwrap_or_else(|| item.filename.clone()),
-                    );
-                    let _ = app_handle.emit("capture-created", item);
-                    let _ = app_handle.emit(
-                        "capture-notice",
-                        CaptureNoticePayload {
-                            message: crate::tr!("Screenshot enregistré", "Screenshot saved"),
-                            kind: "screenshot".to_string(),
-                            play_sound: sound,
-                        },
-                    );
-                }
-                Err(err) => {
-                    let _ = app_handle.emit(
-                        "capture-notice",
-                        CaptureNoticePayload {
-                            message: err,
-                            kind: "error".to_string(),
-                            play_sound: false,
-                        },
-                    );
-                }
-            }
+            screenshot_with_feedback(&app_handle);
         }
     });
+}
+
+/// Saves a replay clip and reports it (overlay, toast, sound) like the hotkey does.
+pub fn save_clip_with_feedback(app: &AppHandle) {
+    notify_capture_result(
+        app,
+        save_replay_clip(app),
+        "clip",
+        crate::tr!("Clip sauvegardé", "Clip saved"),
+    );
+}
+
+/// Takes a screenshot and reports it like the hotkey does.
+pub fn screenshot_with_feedback(app: &AppHandle) {
+    notify_capture_result(
+        app,
+        take_screenshot(app),
+        "screenshot",
+        crate::tr!("Screenshot enregistré", "Screenshot saved"),
+    );
+}
+
+fn notify_capture_result(app: &AppHandle, result: Result<CaptureItem, String>, kind: &str, message: String) {
+    match result {
+        Ok(item) => {
+            let sound = load_settings(app).capture.sound_feedback;
+            overlay::show_overlay_notification(
+                app,
+                kind,
+                message.clone(),
+                item.game_name
+                    .clone()
+                    .unwrap_or_else(|| item.filename.clone()),
+            );
+            let _ = app.emit("capture-created", item);
+            let _ = app.emit(
+                "capture-notice",
+                CaptureNoticePayload {
+                    message,
+                    kind: kind.to_string(),
+                    play_sound: sound,
+                },
+            );
+        }
+        Err(err) => {
+            let _ = app.emit(
+                "capture-notice",
+                CaptureNoticePayload {
+                    message: err,
+                    kind: "error".to_string(),
+                    play_sound: false,
+                },
+            );
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn primary_monitor_from_xrandr() {
+        let raw = "Monitors: 2\n 0: +DP-2 2560/600x1440/330+2560+0  DP-2\n 1: +*DP-3 1920/600x1080/330+0+360  DP-3\n";
+        assert_eq!(parse_primary_monitor(raw), Some((1920, 1080, 0, 360)));
+        let none_primary = "Monitors: 1\n 0: +HDMI-1 1920/530x1080/300+0+0  HDMI-1\n";
+        assert_eq!(parse_primary_monitor(none_primary), Some((1920, 1080, 0, 0)));
+        assert_eq!(parse_primary_monitor(""), None);
+    }
 
     #[test]
     fn test_build_multipart_form_format() {

@@ -1,0 +1,10 @@
+{
+  "id": "jsx-template",
+  "name": "JSX Template",
+  "version": "0.1.0",
+  "author": "you",
+  "description": "Starting point for a plugin written in TypeScript + JSX.",
+  "kind": "extension",
+  "main": "dist/index.js",
+  "api": 1
+}

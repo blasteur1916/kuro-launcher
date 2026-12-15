@@ -1,0 +1,21 @@
+/* Loaded while the plugin is on; scope everything under the overhaul's className
+   so nothing leaks while another look is active. */
+.neon {
+  --neon: #ff2bd6;
+  --neon-2: #20e3ff;
+}
+.neon body { background: #07010d; }
+.neon .bg-zinc-950 { background-color: #07010d !important; }
+.neon button.bg-white { background: var(--neon) !important; color: #07010d !important; }
+.neon-overhaul--main-glow h2 { text-shadow: 0 0 18px var(--neon); }
+
+.neon-nav {
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: 40;
+  width: 76px; padding: 18px 10px; display: flex; flex-direction: column; gap: 8px;
+  background: linear-gradient(#12021f, #07010d); border-right: 1px solid color-mix(in srgb, var(--neon) 35%, transparent);
+}
+.neon-nav button {
+  border-radius: 12px; padding: 10px 4px; font: 600 11px/1.2 system-ui; color: #ffffff99; text-align: center;
+}
+.neon-nav button[aria-selected="true"] { color: #07010d; background: var(--neon-2); box-shadow: 0 0 16px var(--neon-2); }
+.neon-nav .logo { font-weight: 800; color: var(--neon); margin-bottom: 10px; }

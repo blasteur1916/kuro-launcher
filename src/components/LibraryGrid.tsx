@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Download, Gamepad2, ImagePlus, LayoutGrid, List, Play, Plus, RotateCcw, RotateCw, Rows3, Search, Square, Star, X } from "lucide-react";
+import { Download, Gamepad2, ImagePlus, LayoutGrid, List, Play, Plus, RotateCcw, RotateCw, Rows3, Search, Square, Star } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import type { Game, GameCollection, GameSource, LibrarySortMode } from "../types";
 import { formatLastPlayed, formatPlaytime, formatSize, resolveImageSrc } from "../lib/tauri";
 import { PLATFORM_LABELS, PLATFORM_ORDER } from "../lib/platforms";
-import { CollectionMenu, newCollectionId } from "./CollectionMenu";
+import { CollectionMenu } from "./CollectionMenu";
+import { CategorySidebar } from "./CategorySidebar";
 import { GameCover, gameHeroSrc, gameLogoSrc } from "./GameCover";
 import { dlog } from "../lib/debug";
 import { fallbackArt } from "../lib/fallbackArt";
@@ -40,10 +41,111 @@ interface LibraryGridProps {
   /** Sets a game's cover; an empty url restores the original. */
   onSetCover?: (gameId: string, url: string) => Promise<void>;
   refreshing?: boolean;
+  /** Mouse hover selects the card (swaps the page art); keyboard/gamepad focus always does. */
+  hoverSelect?: boolean;
 }
 
+type CardProps = Parameters<typeof LibraryCardInner>[0];
 
-function LibraryCard({
+/** Cards re-render only when what they show changes. Their callbacks are
+ * fresh closures each parent render, but they go through the grid's latest-props
+ * ref, so a skipped re-render never calls a stale handler. */
+const PAGE = 48;
+const CHUNK = 16;
+
+// Grid geometry, matching gap-x-6 / gap-y-7 and the old minmax(150px, 1fr) columns.
+const GAP_X = 24;
+const GAP_Y = 28;
+const MIN_COL = 150;
+const OVERSCAN_ROWS = 2;
+
+/**
+ * Renders only the rows of `items` near the scroller's viewport (all cards have
+ * the same height), so a 500+ game library paints a few dozen cards, not all.
+ */
+function VirtualGrid<T>({
+  items,
+  scroller,
+  render,
+}: {
+  items: T[];
+  scroller: RefObject<HTMLDivElement | null>;
+  render: (item: T) => ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [rowH, setRowH] = useState(0);
+  const [range, setRange] = useState<[number, number]>([0, 4]);
+  const cols = Math.max(1, Math.floor((width + GAP_X) / (MIN_COL + GAP_X)));
+  const rows = Math.ceil(items.length / cols);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(el.clientWidth);
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Row height = a rendered card's height (it follows the column width) + the gap.
+  useLayoutEffect(() => {
+    const card = ref.current?.querySelector<HTMLElement>("[data-pad-card]");
+    if (!card) return;
+    const h = card.offsetHeight + GAP_Y;
+    if (Math.abs(h - rowH) > 0.5) setRowH(h);
+  });
+
+  useEffect(() => {
+    const sc = scroller.current;
+    if (!sc || !rowH) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const el = ref.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+      const a = Math.max(0, Math.floor(-top / rowH) - OVERSCAN_ROWS);
+      const b = Math.min(rows, Math.ceil((sc.clientHeight - top) / rowH) + OVERSCAN_ROWS);
+      setRange((r) => (r[0] === a && r[1] === b ? r : [a, b]));
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    sc.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      cancelAnimationFrame(raf);
+      sc.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [scroller, rowH, rows, cols]);
+
+  const [a, b] = rowH ? [Math.min(range[0], rows), Math.max(Math.min(range[1], rows), Math.min(range[0], rows))] : [0, Math.min(rows, 4)];
+  return (
+    <div ref={ref} style={{ height: rowH ? Math.max(0, rows * rowH - GAP_Y) : undefined }}>
+      <div
+        className="grid gap-x-6 gap-y-7"
+        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, transform: `translateY(${a * rowH}px)` }}
+      >
+        {items.slice(a * cols, b * cols).map(render)}
+      </div>
+    </div>
+  );
+}
+
+const LibraryCard = memo(LibraryCardInner, (a: CardProps, b: CardProps) =>
+  a.game === b.game &&
+  a.isRunning === b.isRunning &&
+  a.collections === b.collections &&
+  a.dragFrom === b.dragFrom &&
+  a.hasCustomCover === b.hasCustomCover &&
+  !a.onChangeCover === !b.onChangeCover &&
+  !a.onResetCover === !b.onResetCover
+);
+
+function LibraryCardInner({
   game,
   isRunning,
   onSelect,
@@ -66,7 +168,7 @@ function LibraryCard({
   onToggleFavorite: () => void;
   collections: GameCollection[];
   onChangeCollections: (next: GameCollection[]) => void;
-  onHover?: () => void;
+  onHover?: (mouse: boolean) => void;
   /** Section the card sits in (grouped view): makes it draggable. */
   dragFrom?: string;
   hasCustomCover?: boolean;
@@ -114,17 +216,15 @@ function LibraryCard({
       tabIndex={0}
       aria-label={game.name}
       data-pad-card
-      onMouseEnter={onHover}
+      onMouseEnter={() => onHover?.(true)}
       draggable={dragFrom !== undefined}
       onDragStart={(e) => {
         if (dragFrom === undefined) return;
         e.dataTransfer.setData("application/x-kuro-game", JSON.stringify({ id: game.id, from: dragFrom }));
         e.dataTransfer.effectAllowed = "move";
       }}
-      onFocus={onHover}
-      className={`group cursor-pointer flex flex-col rounded-xl focus:outline-none ${isUninstalledSteam ? "opacity-75 hover:opacity-100" : ""}`}
-      // Offscreen cards skip layout and paint until scrolled near
-      style={{ contentVisibility: "auto", containIntrinsicSize: "auto 300px" }}
+      onFocus={() => onHover?.(false)}
+      className="group cursor-pointer flex flex-col rounded-xl focus:outline-none"
     >
       <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-white/[0.04] transition-[transform,box-shadow] duration-200 group-hover:scale-[1.04] group-hover:shadow-[0_18px_40px_rgba(0,0,0,0.7)] group-focus:scale-[1.04] group-focus:shadow-[0_18px_40px_rgba(0,0,0,0.7)]">
         {src ? (
@@ -133,9 +233,11 @@ function LibraryCard({
             alt={game.name}
             onError={() => setImgIdx((prev) => prev + 1)}
             draggable={false}
+            // Covers are small cached thumbnails now, so lazy loading keeps up and
+            // a library of 1000+ games doesn't fetch and decode everything at once.
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover"
+            className={`w-full h-full object-cover ${isUninstalledSteam ? "opacity-75 group-hover:opacity-100" : ""}`}
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-zinc-900/80">
@@ -159,7 +261,7 @@ function LibraryCard({
         )}
 
         {/* Subtle hover vignette */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent invisible group-hover:visible group-focus:visible" />
 
         {/* Uninstalled Steam badge */}
         {isUninstalledSteam && (
@@ -173,12 +275,12 @@ function LibraryCard({
           gameId={game.id}
           collections={collections}
           onChange={onChangeCollections}
-          className="absolute top-2.5 right-11 transition-opacity duration-200 opacity-0 group-hover:opacity-100 group-focus:opacity-100 focus-within:opacity-100"
+          className="absolute top-2.5 right-11 invisible group-hover:visible group-focus:visible focus-within:visible"
         />
 
         {/* Change the cover image */}
         {onChangeCover && (
-          <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity duration-200">
+          <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 invisible group-hover:visible group-focus:visible">
             <button
               type="button"
               data-pad-skip
@@ -224,10 +326,10 @@ function LibraryCard({
               ? pick("Retirer des favoris", "Remove from favorites", "Quitar de favoritos", "Aus Favoriten entfernen", "Usuń z ulubionych")
               : pick("Ajouter aux favoris", "Add to favorites", "Añadir a favoritos", "Zu Favoriten hinzufügen", "Dodaj do ulubionych")
           }
-          className={`absolute top-2.5 right-2.5 w-7 h-7 rounded-full flex items-center justify-center transition-opacity duration-200 ${
+          className={`absolute top-2.5 right-2.5 w-7 h-7 rounded-full flex items-center justify-center ${
             game.is_favorite
-              ? "bg-black/60 text-amber-400 opacity-100"
-              : "bg-black/50 text-white/75 hover:text-white opacity-0 group-hover:opacity-100 group-focus:opacity-100"
+              ? "bg-black/60 text-amber-400"
+              : "bg-black/50 text-white/75 hover:text-white invisible group-hover:visible group-focus:visible"
           }`}
         >
           <Star
@@ -263,7 +365,7 @@ function LibraryCard({
               `Non téléchargé — cliquer pour installer ${game.name} sur Steam`,
               `Not downloaded — click to install ${game.name} on Steam`
             )}
-            className="absolute bottom-2.5 right-2.5 h-8 px-3 rounded-full bg-black/85 border border-white/20 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shadow-lg hover:bg-white hover:text-zinc-950 transition-colors"
+            className="absolute bottom-2.5 right-2.5 h-8 px-3 rounded-full bg-black/85 border border-white/20 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 hover:bg-white hover:text-zinc-950 transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{pick("Installer", "Install", "Instalar", "Installieren")}</span>
@@ -278,7 +380,7 @@ function LibraryCard({
               onPlay();
             }}
             title={`${pick("Lancer", "Launch", "Iniciar", "Starten", "Uruchom")} ${game.name}`}
-            className="absolute bottom-2.5 right-2.5 w-9 h-9 rounded-full bg-white text-zinc-950 flex items-center justify-center shadow-lg opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus:opacity-100 group-focus:translate-y-0 transition-all duration-200 hover:scale-105"
+            className="absolute bottom-2.5 right-2.5 w-9 h-9 rounded-full bg-white text-zinc-950 flex items-center justify-center shadow-lg invisible group-hover:visible group-focus:visible hover:scale-105"
           >
             <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
           </button>
@@ -288,11 +390,10 @@ function LibraryCard({
       <span className="mt-2.5 text-[13px] leading-normal font-medium text-white/65 group-hover:text-white truncate transition-colors">
         {game.name}
       </span>
-      {isUninstalledSteam && (
-        <span className="text-[10px] text-amber-300/80 truncate">
-          {pick("Non téléchargé", "Not downloaded", "No descargado", "Nicht heruntergeladen")}
-        </span>
-      )}
+      {/* Always present so every card has the same height (VirtualGrid rows). */}
+      <span className="h-[15px] text-[10px] leading-[15px] text-amber-300/80 truncate">
+        {isUninstalledSteam && pick("Non téléchargé", "Not downloaded", "No descargado", "Nicht heruntergeladen", "Nie pobrano")}
+      </span>
     </div>
   );
 }
@@ -319,6 +420,7 @@ export function LibraryGrid({
   refreshing = false,
   customCoverIds,
   onSetCover,
+  hoverSelect = false,
 }: LibraryGridProps) {
   useEffect(() => {
     dlog("mount", "LibraryGrid mounted");
@@ -329,7 +431,6 @@ export function LibraryGrid({
   const [filter, setFilter] = useState<FilterKind>(initialFilter);
   const [sort, setSort] = useState<LibrarySortMode>(defaultSort);
   const [activeCollection, setActiveCollection] = useState<string | null>(null);
-  const [newCollection, setNewCollection] = useState<string | null>(null);
   const [grouped, setGrouped] = useState<boolean>(() => {
     try {
       return localStorage.getItem("kuro_library_grouped") === "1";
@@ -421,10 +522,34 @@ export function LibraryGrid({
       .filter((sec) => sec.games.length > 0 || !search.trim());
     const rest = filteredGames.filter((g) => !placed.has(g.id));
     if (rest.length > 0) {
-      out.push({ id: "__rest", name: pick("Sans collection", "Uncategorized", "Sin colección", "Ohne Sammlung", "Bez kolekcji"), games: rest });
+      out.push({ id: "__rest", name: pick("Sans catégorie", "Uncategorized", "Sin categoría", "Ohne Kategorie", "Bez kategorii"), games: rest });
     }
     return out;
   }, [grouped, filteredGames, collections, activeCollection, search, pick]);
+
+  // Big libraries: first screenful at once, the rest in idle chunks (below).
+  const scroller = useRef<HTMLDivElement>(null);
+  // List view: rows mount in idle chunks (the grid is virtualized instead).
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => setLimit(PAGE), [filter, sort, search, grouped, activeCollection, displayMode]);
+  const shownSections = useMemo(() => {
+    let left = limit;
+    return sections.map((sec) => {
+      const games = sec.games.slice(0, Math.max(0, left));
+      left -= games.length;
+      return { ...sec, games, total: sec.games.length };
+    });
+  }, [sections, limit]);
+  const totalCount = sections.reduce((n, sec) => n + sec.games.length, 0);
+  const hasMore = limit < totalCount;
+  // Mount the rest in small idle chunks right away, so nothing is created while scrolling.
+  useEffect(() => {
+    if (!hasMore || displayMode !== "list") return;
+    const ric = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 16));
+    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
+    const id = ric(() => setLimit((n) => n + CHUNK));
+    return () => cancel(id);
+  }, [hasMore, limit, displayMode]);
 
   const filters = useMemo<{ id: FilterKind; label: string }[]>(() => {
     const present = new Set<GameSource>(games.map((g) => g.source));
@@ -446,6 +571,31 @@ export function LibraryGrid({
 
   // Backdrop follows the hovered game, as in the fullscreen mode.
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  // Hovering swaps the page-wide art and re-renders the grid: wait until the
+  // pointer settles, and ignore cards merely sliding under it while scrolling.
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const scrollingUntil = useRef(0);
+  const hoverSoon = (id: string, mouse = false) => {
+    if (mouse && !hoverSelect) return;
+    window.clearTimeout(hoverTimer.current);
+    if (performance.now() < scrollingUntil.current) return;
+    hoverTimer.current = window.setTimeout(() => setHoveredId(id), 120);
+  };
+  // While scrolling, cards sliding under the pointer would each run their hover
+  // scale + shadow; turning pointer events off skips those repaints.
+  const scrollEnd = useRef<number | undefined>(undefined);
+  const onGridScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    scrollingUntil.current = performance.now() + 200;
+    window.clearTimeout(hoverTimer.current);
+    const el = e.currentTarget;
+    el.dataset.scrolling = "";
+    window.clearTimeout(scrollEnd.current);
+    scrollEnd.current = window.setTimeout(() => delete el.dataset.scrolling, 150);
+  };
+  useEffect(() => () => {
+    window.clearTimeout(hoverTimer.current);
+    window.clearTimeout(scrollEnd.current);
+  }, []);
 
   const pickCover = async (gameId: string) => {
     if (!onSetCover) return;
@@ -479,7 +629,7 @@ export function LibraryGrid({
 
   const chip = (active: boolean) =>
     `h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
-      active ? "bg-white text-zinc-950" : "bg-black/50 text-white/70 hover:text-white hover:bg-black/70"
+      active ? "bg-accent text-zinc-950" : "bg-black/50 text-white/70 hover:text-white hover:bg-black/70"
     }`;
   const countOf = (id: FilterKind) =>
     id === "all"
@@ -508,8 +658,11 @@ export function LibraryGrid({
   const bannerRunning = banner ? runningGameIds.has(banner.id) : false;
   const tool = (active: boolean) =>
     `w-8 h-8 rounded-full flex items-center justify-center transition ${
-      active ? "bg-white text-zinc-950" : "text-white/60 hover:text-white"
+      active ? "bg-accent text-zinc-950" : "text-white/60 hover:text-white"
     }`;
+
+  const latest = useRef({ onSelectGame, onClose, onPlayGame, onStopGame, onToggleFavorite, onChangeCollections, onSetCover, pickCover, hoverSoon });
+  latest.current = { onSelectGame, onClose, onPlayGame, onStopGame, onToggleFavorite, onChangeCollections, onSetCover, pickCover, hoverSoon };
 
   return (
     <motion.section
@@ -542,7 +695,7 @@ export function LibraryGrid({
       </div>
 
       <div className="relative flex flex-col flex-1 min-h-0">
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-[4vw] pb-10">
+        <div ref={scroller} onScroll={onGridScroll} className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-[4vw] pb-10 [&[data-scrolling]_*]:pointer-events-none">
           {/* Hovered game, presented like the home hero */}
           {banner && (
             <div className="pt-[6vh] pb-8 min-h-[34vh] flex flex-col justify-end items-start">
@@ -601,6 +754,15 @@ export function LibraryGrid({
             </div>
           )}
 
+          <div className="flex items-start gap-7">
+          <CategorySidebar
+            games={combinedGames}
+            collections={collections}
+            active={activeCollection}
+            onSelect={setActiveCollection}
+            onChange={onChangeCollections}
+          />
+          <div className="flex-1 min-w-0">
           {/* Filters as one row of chips, tools on the right */}
           <div className="py-3 flex items-start gap-3">
             <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
@@ -609,125 +771,51 @@ export function LibraryGrid({
                   key={f.id}
                   type="button"
                   role="tab"
-                  aria-selected={filter === f.id && !activeCollection}
-                  onClick={() => {
-                    setFilter(f.id);
-                    setActiveCollection(null);
-                  }}
-                  className={chip(filter === f.id && !activeCollection)}
+                  aria-selected={filter === f.id}
+                  onClick={() => setFilter(f.id)}
+                  className={chip(filter === f.id)}
                 >
                   {f.label}
                   <span className="ml-1.5 tabular-nums opacity-50">{countOf(f.id)}</span>
                 </button>
               ))}
-              {activeCollectionObj && (
-                <button type="button" onClick={() => setActiveCollection(null)} className={chip(true)}>
-                  {activeCollectionObj.name}
-                  <span className="ml-1.5 tabular-nums opacity-50">{activeCollectionObj.game_ids.length}</span>
-                </button>
-              )}
-
-              {/* Everything else (other stores, collections) behind one button */}
+              {/* Other stores behind one button */}
+              {hiddenFilters.length > 0 && (
               <div ref={moreRef} className="relative shrink-0">
                 <button
                   type="button"
                   onClick={() => setMoreOpen((o) => !o)}
-                  title={pick("Plus de filtres et collections", "More filters and collections", "Más filtros y colecciones", "Mehr Filter und Sammlungen", "Więcej filtrów i kolekcji")}
+                  title={pick("Plus de plateformes", "More platforms", "Más plataformas", "Mehr Plattformen", "Więcej platform")}
                   className={`h-8 min-w-8 px-2.5 rounded-full inline-flex items-center justify-center gap-1 text-xs font-semibold transition ${
-                    moreOpen ? "bg-white text-zinc-950" : "bg-black/50 text-white/70 hover:text-white hover:bg-black/70"
+                    moreOpen ? "bg-accent text-zinc-950" : "bg-black/50 text-white/70 hover:text-white hover:bg-black/70"
                   }`}
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {hiddenFilters.length + collections.length > 0 && (
-                    <span className="tabular-nums">{hiddenFilters.length + collections.length}</span>
-                  )}
+                  <span className="tabular-nums">{hiddenFilters.length}</span>
                 </button>
                 {moreOpen && (
                   <div className="absolute left-0 top-10 z-30 w-64 max-h-[60vh] overflow-y-auto no-scrollbar rounded-2xl bg-zinc-900 shadow-[0_24px_64px_rgba(0,0,0,0.8)] p-1.5">
-                    {hiddenFilters.length > 0 && (
-                      <>
-                        <div className="px-3 pt-2 pb-1 text-[11px] font-semibold text-white/40">
-                          {pick("Plateformes", "Platforms", "Plataformas", "Plattformen", "Platformy")}
-                        </div>
-                        {hiddenFilters.map((f) => (
-                          <button
-                            key={f.id}
-                            type="button"
-                            onClick={() => {
-                              setFilter(f.id);
-                              setActiveCollection(null);
-                              setMoreOpen(false);
-                            }}
-                            className="w-full h-9 px-3 rounded-xl flex items-center justify-between text-sm text-white/80 hover:text-white hover:bg-white/[0.06]"
-                          >
-                            <span className="truncate">{f.label}</span>
-                            <span className="text-xs tabular-nums text-white/35">{countOf(f.id)}</span>
-                          </button>
-                        ))}
-                      </>
-                    )}
                     <div className="px-3 pt-2 pb-1 text-[11px] font-semibold text-white/40">
-                      {pick("Collections", "Collections", "Colecciones", "Sammlungen", "Kolekcje")}
+                      {pick("Plateformes", "Platforms", "Plataformas", "Plattformen", "Platformy")}
                     </div>
-                    {collections.map((c) => (
-                      <span key={c.id} className="group/chip relative block">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFilter("all");
-                            setActiveCollection(c.id);
-                            setMoreOpen(false);
-                          }}
-                          className={`w-full h-9 px-3 rounded-xl flex items-center justify-between text-sm hover:bg-white/[0.06] ${
-                            activeCollection === c.id ? "text-white font-semibold" : "text-white/80 hover:text-white"
-                          }`}
-                        >
-                          <span className="truncate">{c.name}</span>
-                          <span className="text-xs tabular-nums text-white/35 group-hover/chip:opacity-0">{c.game_ids.length}</span>
-                        </button>
-                        <button
-                          type="button"
-                          title={pick("Supprimer la collection", "Delete collection", "Eliminar colección", "Sammlung löschen", "Usuń kolekcję")}
-                          onClick={() => {
-                            if (activeCollection === c.id) setActiveCollection(null);
-                            onChangeCollections(collections.filter((x) => x.id !== c.id));
-                          }}
-                          className="absolute right-2 top-2 w-5 h-5 rounded-full hidden group-hover/chip:flex items-center justify-center text-white/45 hover:text-white"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                    {newCollection === null ? (
+                    {hiddenFilters.map((f) => (
                       <button
+                        key={f.id}
                         type="button"
-                        onClick={() => setNewCollection("")}
-                        className="w-full h-9 px-3 rounded-xl flex items-center gap-2 text-sm text-white/55 hover:text-white hover:bg-white/[0.06]"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        {pick("Nouvelle collection", "New collection", "Nueva colección", "Neue Sammlung", "Nowa kolekcja")}
-                      </button>
-                    ) : (
-                      <input
-                        autoFocus
-                        value={newCollection}
-                        onChange={(e) => setNewCollection(e.target.value)}
-                        onBlur={() => setNewCollection(null)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") setNewCollection(null);
-                          if (e.key === "Enter" && newCollection.trim()) {
-                            onChangeCollections([...collections, { id: newCollectionId(), name: newCollection.trim(), game_ids: [] }]);
-                            setNewCollection(null);
-                          }
-                          e.stopPropagation();
+                        onClick={() => {
+                          setFilter(f.id);
+                          setMoreOpen(false);
                         }}
-                        placeholder={pick("Nom de la collection", "Collection name", "Nombre de la colección", "Name der Sammlung", "Nazwa kolekcji")}
-                        className="w-full h-9 px-3 rounded-xl bg-white/[0.06] text-sm text-white placeholder:text-white/35 focus:outline-none"
-                      />
-                    )}
+                        className="w-full h-9 px-3 rounded-xl flex items-center justify-between text-sm text-white/80 hover:text-white hover:bg-white/[0.06]"
+                      >
+                        <span className="truncate">{f.label}</span>
+                        <span className="text-xs tabular-nums text-white/35">{countOf(f.id)}</span>
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -748,7 +836,7 @@ export function LibraryGrid({
                     type="button"
                     onClick={() => setSort(s.id)}
                     className={`px-3 h-7 rounded-full text-xs font-medium transition ${
-                      sort === s.id ? "bg-white text-zinc-950 font-semibold" : "text-white/60 hover:text-white"
+                      sort === s.id ? "bg-accent text-zinc-950 font-semibold" : "text-white/60 hover:text-white"
                     }`}
                   >
                     {s.label}
@@ -763,7 +851,7 @@ export function LibraryGrid({
                   <List className="w-3.5 h-3.5" />
                 </button>
                 {collections.length > 0 && (
-                  <button type="button" onClick={toggleGrouped} className={tool(grouped)} title={pick("Grouper par collection", "Group by collection", "Agrupar por colección", "Nach Sammlung gruppieren", "Grupuj według kolekcji")}>
+                  <button type="button" onClick={toggleGrouped} className={tool(grouped)} title={pick("Grouper par catégorie", "Group by category", "Agrupar por categoría", "Nach Kategorie gruppieren", "Grupuj według kategorii")}>
                     <Rows3 className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -774,7 +862,7 @@ export function LibraryGrid({
                   onClick={onToggleShowUninstalled}
                   title={pick("Jeux non installés", "Uninstalled games", "Juegos no instalados", "Nicht installierte Spiele", "Niezainstalowane gry")}
                   className={`w-9 h-9 rounded-full flex items-center justify-center transition ${
-                    showUninstalled ? "bg-white text-zinc-950" : "bg-black/50 text-white/60 hover:text-white"
+                    showUninstalled ? "bg-accent text-zinc-950" : "bg-black/50 text-white/60 hover:text-white"
                   }`}
                 >
                   <Download className={`w-4 h-4 ${loadingUninstalled ? "animate-bounce" : ""}`} />
@@ -804,8 +892,16 @@ export function LibraryGrid({
           <div className="pt-4">
           {filteredGames.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center">
-              <p className="text-sm text-white/45">
-                {pick("Aucun jeu trouvé", "No games found", "No se encontraron juegos", "Keine Spiele gefunden")}
+              <p className="py-16 text-sm text-white/45">
+                {activeCollectionObj && activeCollectionObj.game_ids.length === 0 && !search.trim()
+                  ? pick(
+                      "Catégorie vide : glissez des jeux sur son nom à gauche",
+                      "Empty category: drag games onto its name on the left",
+                      "Categoría vacía: arrastra juegos a su nombre a la izquierda",
+                      "Leere Kategorie: Spiele auf ihren Namen links ziehen",
+                      "Pusta kategoria: przeciągnij gry na jej nazwę po lewej"
+                    )
+                  : pick("Aucun jeu trouvé", "No games found", "No se encontraron juegos", "Keine Spiele gefunden", "Nie znaleziono gier")}
               </p>
             </div>
           ) : displayMode === "grid" ? (
@@ -828,7 +924,7 @@ export function LibraryGrid({
                     if (!raw) return;
                     e.preventDefault();
                     const { id, from } = JSON.parse(raw) as { id: string; from: string };
-                    if (from === sec.id) return;
+                    if (!from || from === sec.id) return;
                     // Onto a collection: added (and moved out of the one it came from).
                     // Onto "Uncategorized": taken out of its collection.
                     onChangeCollections(
@@ -865,29 +961,31 @@ export function LibraryGrid({
                       {pick("Déposez des jeux ici", "Drop games here", "Suelta juegos aquí", "Spiele hier ablegen", "Upuść gry tutaj")}
                     </div>
                   )}
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-6 gap-y-7">
-                    {sec.games.map((game) => (
+                  <VirtualGrid
+                    items={sec.games}
+                    scroller={scroller}
+                    render={(game) => (
                       <LibraryCard
                         key={game.id}
                         game={game}
                         isRunning={runningGameIds.has(game.id)}
                         onSelect={() => {
-                          onSelectGame(game);
-                          onClose();
+                          latest.current.onSelectGame(game);
+                          latest.current.onClose();
                         }}
-                        onPlay={() => onPlayGame(game)}
-                        onStop={() => onStopGame(game)}
-                        onToggleFavorite={() => onToggleFavorite(game)}
+                        onPlay={() => latest.current.onPlayGame(game)}
+                        onStop={() => latest.current.onStopGame(game)}
+                        onToggleFavorite={() => latest.current.onToggleFavorite(game)}
                         collections={collections}
-                        onChangeCollections={onChangeCollections}
-                        onHover={() => setHoveredId(game.id)}
-                        dragFrom={grouped ? sec.id : undefined}
+                        onChangeCollections={(next) => latest.current.onChangeCollections(next)}
+                        onHover={(mouse) => latest.current.hoverSoon(game.id, mouse)}
+                        dragFrom={grouped ? sec.id : ""}
                         hasCustomCover={customCoverIds?.has(game.id) ?? false}
-                        onChangeCover={onSetCover ? () => void pickCover(game.id) : undefined}
-                        onResetCover={onSetCover ? () => void onSetCover(game.id, "") : undefined}
+                        onChangeCover={onSetCover ? () => void latest.current.pickCover(game.id) : undefined}
+                        onResetCover={onSetCover ? () => void latest.current.onSetCover?.(game.id, "") : undefined}
                       />
-                    ))}
-                  </div>
+                    )}
+                  />
                 </section>
               ))}
             </div>
@@ -900,12 +998,12 @@ export function LibraryGrid({
                 <span className="text-right">{pick("Taille", "Size", "Tamaño", "Größe", "Rozmiar")}</span>
                 <span />
               </div>
-              {sections.flatMap((sec) => [
+              {shownSections.flatMap((sec) => [
                 ...(sec.name
                   ? [
                       <h3 key={`h-${sec.id}`} className="mt-5 mb-2 px-3 text-base font-semibold text-white/85">
                         {sec.name}
-                        <span className="ml-2 text-sm font-medium text-white/35 tabular-nums">{sec.games.length}</span>
+                        <span className="ml-2 text-sm font-medium text-white/35 tabular-nums">{sec.total}</span>
                       </h3>,
                     ]
                   : []),
@@ -917,8 +1015,13 @@ export function LibraryGrid({
                       key={game.id}
                       data-pad-card
                       tabIndex={0}
-                      onMouseEnter={() => setHoveredId(game.id)}
-                      onFocus={() => setHoveredId(game.id)}
+                      onMouseEnter={() => hoverSoon(game.id, true)}
+                      onFocus={() => hoverSoon(game.id)}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("application/x-kuro-game", JSON.stringify({ id: game.id, from: grouped ? sec.id : "" }));
+                        e.dataTransfer.effectAllowed = "move";
+                      }}
                       onClick={() => {
                         onSelectGame(game);
                         onClose();
@@ -1027,6 +1130,8 @@ export function LibraryGrid({
               ])}
             </div>
           )}
+          </div>
+          </div>
           </div>
         </div>
       </div>

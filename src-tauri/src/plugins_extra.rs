@@ -505,19 +505,48 @@ fn launch_gdlauncher() -> Result<(), String> {
 }
 
 /* -------------------------------------------------------------------------
-   Thunderstore Mod Manager / r2modman profiles (BepInEx, launched via Steam)
+   Thunderstore Mod Manager / r2modman / Gale profiles (BepInEx, launched via Steam)
    ------------------------------------------------------------------------- */
 
+/// Data folders holding `<game>/profiles/<profile>`: r2modman / Thunderstore
+/// Mod Manager name game folders like "RiskOfRain2", Gale by slug ("risk-of-rain-2").
 fn thunderstore_roots() -> Vec<PathBuf> {
     let mut c = Vec::new();
     if let Some(d) = env_dir("APPDATA") {
         c.push(d.join("Thunderstore Mod Manager").join("DataFolder"));
         c.push(d.join("r2modmanPlus-local"));
+        c.push(d.join("com.kesomannen.gale"));
     }
     if let Some(h) = home() {
         c.push(h.join(".config/r2modmanPlus-local"));
+        c.push(h.join(".var/app/com.github.ebkr.r2modman/config/r2modmanPlus-local"));
+        c.push(h.join(".local/share/com.kesomannen.gale"));
+        c.push(h.join(".var/app/com.kesomannen.gale/data/com.kesomannen.gale"));
     }
     c.into_iter().filter(|d| d.is_dir()).collect()
+}
+
+/// Gale's cached Thunderstore game list: folder name (slug or r2modman dir) → Steam appid.
+fn thunderstore_appids(roots: &[PathBuf]) -> HashMap<String, String> {
+    roots
+        .iter()
+        .filter_map(|r| fs::read_to_string(r.join("games.json")).ok())
+        .flat_map(|raw| parse_thunderstore_games(&raw))
+        .collect()
+}
+
+pub fn parse_thunderstore_games(raw: &str) -> Vec<(String, String)> {
+    let Ok(json) = serde_json::from_str::<Value>(raw) else { return Vec::new() };
+    let mut out = Vec::new();
+    for g in json.get("games").and_then(Value::as_array).into_iter().flatten() {
+        let Some(id) = g.pointer("/platforms/steam/id").and_then(Value::as_u64) else { continue };
+        for key in ["slug", "r2DirName"] {
+            if let Some(name) = g.get(key).and_then(Value::as_str) {
+                out.push((name.to_ascii_lowercase(), id.to_string()));
+            }
+        }
+    }
+    out
 }
 
 fn norm_title(s: &str) -> String {
@@ -542,12 +571,17 @@ fn scan_thunderstore() -> Vec<Game> {
         return Vec::new();
     }
     let steam = crate::steam_local::scan_steam_games();
+    let appids = thunderstore_appids(&roots);
     let mut out = Vec::new();
+    let mut seen = HashSet::new();
     for root in roots {
         let Ok(games) = fs::read_dir(&root) else { continue };
         for g in games.flatten() {
             let folder = g.file_name().to_string_lossy().to_string();
-            let Some(steam_game) = match_steam_game(&folder, &steam) else { continue };
+            let by_id = appids
+                .get(&folder.to_ascii_lowercase())
+                .and_then(|id| steam.iter().find(|s| s.appid.as_deref() == Some(id.as_str())));
+            let Some(steam_game) = by_id.or_else(|| match_steam_game(&folder, &steam)) else { continue };
             let (Some(appid), Some(game_dir)) = (steam_game.appid.clone(), steam_game.install_dir.clone()) else {
                 continue;
             };
@@ -559,6 +593,10 @@ fn scan_thunderstore() -> Vec<Game> {
                     continue;
                 }
                 let profile = p.file_name().to_string_lossy().to_string();
+                // Same game + profile name in two managers: keep the first.
+                if !seen.insert(profile_dir.to_string_lossy().to_string()) {
+                    continue;
+                }
                 let (hero, logo, cover, icon) = crate::steam_local::steam_cdn_urls(&appid);
                 out.push(Game {
                     id: format!("{EXTRA_ID_PREFIX}ts_{}_{}", slugify(&folder), slugify(&profile)),
@@ -594,14 +632,30 @@ fn launch_thunderstore(game: &Game) -> Result<(), String> {
     if !profile.is_dir() || !game_dir.is_dir() || appid.is_empty() {
         return Err(crate::tr!("Profil ou jeu introuvable", "Profile or game not found"));
     }
-    let proxy = profile.join("winhttp.dll");
-    let target = game_dir.join("winhttp.dll");
-    if proxy.is_file() && !target.is_file() {
-        fs::copy(&proxy, &target)
-            .map_err(|e| crate::tr!("Copie de winhttp.dll impossible : {e}", "Couldn't copy winhttp.dll: {e}"))?;
+    // Proton: the game sees Linux paths through Wine's Z: drive.
+    let proton_prefix = proton_prefix(&game_dir, &appid);
+    if cfg!(target_os = "linux") && proton_prefix.is_none() {
+        return Err(crate::tr!(
+            "Jeu Linux natif : lance ce profil depuis ton gestionnaire de mods",
+            "Native Linux game: start this profile from your mod manager"
+        ));
+    }
+    for file in ["winhttp.dll", "doorstop_config.ini"] {
+        let (src, dst) = (profile.join(file), game_dir.join(file));
+        if src.is_file() && !dst.is_file() {
+            fs::copy(&src, &dst)
+                .map_err(|e| crate::tr!("Copie de {file} impossible : {e}", "Couldn't copy {file}: {e}"))?;
+        }
+    }
+    if let Some(prefix) = &proton_prefix {
+        enable_wine_dll_override(prefix, "winhttp")?;
     }
     let preloader = profile.join("BepInEx").join("core").join("BepInEx.Preloader.dll");
-    let preloader = preloader.to_string_lossy().to_string();
+    let preloader = if proton_prefix.is_some() {
+        wine_path(&preloader)
+    } else {
+        preloader.to_string_lossy().to_string()
+    };
     // Doorstop 4 renamed its switches.
     let v4 = fs::read_to_string(profile.join("doorstop_config.ini"))
         .map(|s| s.contains("target_assembly"))
@@ -617,6 +671,60 @@ fn launch_thunderstore(game: &Game) -> Result<(), String> {
         .or_else(|| on_path("steam"))
         .ok_or_else(|| crate::tr!("Steam introuvable", "Steam not found"))?;
     spawn_detached(&steam, &args)
+}
+
+/// `<library>/steamapps/compatdata/<appid>/pfx` when the game runs through Proton.
+fn proton_prefix(game_dir: &Path, appid: &str) -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let steamapps = game_dir.parent()?.parent()?;
+    let pfx = steamapps.join("compatdata").join(appid).join("pfx");
+    pfx.join("user.reg").is_file().then_some(pfx)
+}
+
+/// "/home/u/x" → "Z:/home/u/x" (Wine maps Z: to /).
+pub fn wine_path(p: &Path) -> String {
+    format!("Z:{}", p.to_string_lossy())
+}
+
+/// Loads `dll` from the game folder before Wine's builtin (BepInEx's Doorstop proxy).
+fn enable_wine_dll_override(prefix: &Path, dll: &str) -> Result<(), String> {
+    let reg = prefix.join("user.reg");
+    let raw = fs::read_to_string(&reg).map_err(|e| crate::tr!("Registre Proton illisible : {e}", "Can't read the Proton registry: {e}"))?;
+    if let Some(updated) = with_dll_override(&raw, dll) {
+        fs::write(&reg, updated).map_err(|e| crate::tr!("Registre Proton non modifiable : {e}", "Can't write the Proton registry: {e}"))?;
+    }
+    Ok(())
+}
+
+/// `user.reg` with `"<dll>"="native,builtin"` under DllOverrides; None when already set.
+pub fn with_dll_override(raw: &str, dll: &str) -> Option<String> {
+    let entry = format!("\"{dll}\"=\"native,builtin\"");
+    let header = "[Software\\\\Wine\\\\DllOverrides]";
+    let mut lines: Vec<String> = raw.lines().map(str::to_string).collect();
+    let Some(start) = lines.iter().position(|l| l.starts_with(header)) else {
+        let mut out = raw.trim_end().to_string();
+        out.push_str(&format!("\n\n{header}\n{entry}\n"));
+        return Some(out);
+    };
+    let end = lines[start + 1..].iter().position(|l| l.starts_with('[')).map_or(lines.len(), |i| start + 1 + i);
+    let key = format!("\"{dll}\"=");
+    match lines[start + 1..end].iter().position(|l| l.to_ascii_lowercase().starts_with(&key)) {
+        Some(i) if lines[start + 1 + i] == entry => return None,
+        Some(i) => lines[start + 1 + i] = entry,
+        None => {
+            // Values go after the header's #time line, before the blank separator.
+            let mut at = end;
+            while at > start + 1 && lines[at - 1].trim().is_empty() {
+                at -= 1;
+            }
+            lines.insert(at, entry);
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    Some(out)
 }
 
 /* -------------------------------------------------------------------------
@@ -860,6 +968,25 @@ mod tests {
         let v = ini_section_values(raw, "GameList", "");
         assert_eq!(v.len(), 3);
         assert_eq!(v[1].1, "E:/More");
+    }
+
+    #[test]
+    fn gale_games_map_slug_and_r2_dir_to_appid() {
+        let raw = r#"{"games":[{"slug":"h3vr","r2DirName":"H3VR","platforms":{"steam":{"id":450540}}},
+            {"slug":"no-steam","r2DirName":"X","platforms":{"steam":null}}]}"#;
+        let m = parse_thunderstore_games(raw);
+        assert_eq!(m, vec![("h3vr".into(), "450540".into()), ("h3vr".into(), "450540".into())]);
+    }
+
+    #[test]
+    fn wine_override_is_added_once() {
+        let raw = "WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\DllOverrides] 1700000000\n#time=1\n\"d3d11\"=\"native\"\n\n[Software\\\\Other]\n";
+        let once = with_dll_override(raw, "winhttp").unwrap();
+        assert!(once.contains("\"d3d11\"=\"native\"\n\"winhttp\"=\"native,builtin\"\n\n[Software\\\\Other]"));
+        assert_eq!(with_dll_override(&once, "winhttp"), None);
+        let fresh = with_dll_override("WINE REGISTRY Version 2\n", "winhttp").unwrap();
+        assert!(fresh.ends_with("[Software\\\\Wine\\\\DllOverrides]\n\"winhttp\"=\"native,builtin\"\n"));
+        assert_eq!(wine_path(Path::new("/home/u/p.dll")), "Z:/home/u/p.dll");
     }
 
     #[test]

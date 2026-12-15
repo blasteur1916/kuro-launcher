@@ -43,7 +43,10 @@ import { dlog } from "../lib/debug";
 import { OVERLAY_FADE } from "../lib/overlayMotion";
 import { LANGUAGE_OPTIONS, useI18n } from "../lib/i18n";
 import { PLATFORM_LABELS, PLATFORM_ORDER } from "../lib/platforms";
-import { usePlatformInfo } from "../lib/platformInfo";
+import { refreshPlatformInfo, usePlatformInfo } from "../lib/platformInfo";
+import { useDevTheme } from "../themes/DevThemeContext";
+import { ThemeList } from "../themes/ThemePicker";
+import { usePluginRegistry } from "../plugins/host";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { PluginsPanel } from "./PluginsPanel";
 import { GamepadSettingsCard } from "./GamepadSettingsCard";
@@ -52,6 +55,7 @@ import { BoostPanel } from "./BoostPanel";
 import { AchievementsPanel } from "./AchievementsPanel";
 import { StreamableCard } from "./StreamableCard";
 import { PcGamesCard } from "./PcGamesCard";
+import { useWineRunners, WineRunnerSelect } from "./WineRunnerSelect";
 import { FpsTestCard } from "./FpsTestCard";
 import {
   ActivityKpiGrid,
@@ -217,7 +221,7 @@ function HotkeyRecorder({
           onClick={() => setListening((v) => !v)}
           className={`inline-flex items-center gap-2 px-4 h-9 rounded-full text-xs font-mono font-semibold transition ${
             listening
-              ? "bg-white text-zinc-950 animate-pulse"
+              ? "bg-accent text-zinc-950 animate-pulse"
               : "bg-white/[0.08] hover:bg-white/[0.15] text-white"
           }`}
         >
@@ -245,6 +249,8 @@ interface SettingsViewProps {
   analytics: PlaytimeAnalytics;
   initialTab?: SettingsTab;
   games: Game[];
+  /** Installed games plus played-but-uninstalled Steam games, for playtime stats. */
+  activityGames: Game[];
   steamPath: string | null;
   epicPath: string | null;
   profile: SteamProfile | null;
@@ -270,6 +276,7 @@ interface SettingsViewProps {
   ) => Promise<void>;
   onRemoveCustomGame: (gameId: string) => Promise<void>;
   onRescanSteam: () => void;
+  onSettingsChanged: (settings: AppSettings) => void;
   onClose: () => void;
 }
 
@@ -278,6 +285,7 @@ export function SettingsView({
   analytics,
   initialTab = "activity",
   games,
+  activityGames,
   steamPath,
   epicPath,
   profile,
@@ -293,6 +301,7 @@ export function SettingsView({
   onAddCustomGame,
   onRemoveCustomGame,
   onRescanSteam,
+  onSettingsChanged,
 }: SettingsViewProps) {
   useEffect(() => {
     dlog("mount", "SettingsView mounted");
@@ -465,11 +474,21 @@ export function SettingsView({
   };
 
   const platform = usePlatformInfo();
+  const showRunners = platform?.os === "linux";
+  const [runners, refreshRunners] = useWineRunners();
+  const setRunner = async (gameId: string | null, runner: string) => {
+    try {
+      onSettingsChanged(await api.setWineRunner(gameId, runner));
+    } catch (err) {
+      setFormError(String(err));
+    }
+  };
   useEffect(() => {
     dlog("settings", `tab = ${tab}`, { platformLoaded: !!platform, os: platform?.os });
   }, [tab, platform]);
   const tabs = TABS.filter((t) => {
-    if (t.id === "captures") return !!platform && (platform.replay_capture || platform.screenshot);
+    // Also shown without ffmpeg: the tab holds the "Install & repair" button
+    if (t.id === "captures") return !!platform;
     if (t.id === "boost") return !!platform?.hyperboost;
     return true;
   });
@@ -521,7 +540,7 @@ export function SettingsView({
                 aria-selected={active}
                 onClick={() => setTab(t.id)}
                 className={`h-9 px-4 rounded-full inline-flex items-center gap-2 text-sm font-semibold whitespace-nowrap shrink-0 transition ${
-                  active ? "bg-white text-zinc-950" : "bg-zinc-900 text-white/65 hover:text-white hover:bg-zinc-800"
+                  active ? "bg-accent text-zinc-950" : "bg-zinc-900 text-white/65 hover:text-white hover:bg-zinc-800"
                 }`}
               >
                 <Icon className="w-4 h-4" strokeWidth={1.85} />
@@ -550,7 +569,7 @@ export function SettingsView({
               <div className="flex flex-col gap-5 pb-6">
                 {/* 4 Editorial Mini-Chart KPI Cards (Frosted Glass + Interactive) */}
                 <ActivityKpiGrid
-                  games={games}
+                  games={activityGames}
                   dailyTotals={analytics.daily_totals}
                   totalSessions={analytics.total_sessions}
                   avgSessionMins={analytics.avg_session_mins}
@@ -560,7 +579,7 @@ export function SettingsView({
                 {/* Streamlined Single-Period Interactive Per-Game Chart */}
                 <div ref={perGameChartRef}>
                   <PerGameInteractiveChart
-                    games={games}
+                    games={activityGames}
                     gameDailyMinutes={analytics.game_daily_minutes}
                     palette={settings.accent_palette ?? "mono"}
                   />
@@ -568,7 +587,7 @@ export function SettingsView({
 
                 {/* Monthly Wrapped Recap Card */}
                 <MonthlyWrappedCard
-                  games={games}
+                  games={activityGames}
                   analytics={analytics}
                   palette={settings.accent_palette ?? "mono"}
                 />
@@ -576,7 +595,7 @@ export function SettingsView({
                 {/* 52-week Real Minutes Heatmap */}
                 <div className="rounded-2xl bg-white/[0.05] p-5">
                   <ActivityHeatmap
-                    games={games}
+                    games={activityGames}
                     dailyMinutes={analytics.daily_totals}
                     palette={settings.accent_palette ?? "mono"}
                   />
@@ -584,7 +603,7 @@ export function SettingsView({
 
                 {/* 180-deg Tick-Mark Activity Performance Gauge (moved below calendar) */}
                 <ActivityPerformanceGauge
-                  games={games}
+                  games={activityGames}
                   dailyTotals={analytics.daily_totals}
                   gameDailyMinutes={analytics.game_daily_minutes}
                   palette={settings.accent_palette ?? "mono"}
@@ -612,7 +631,7 @@ export function SettingsView({
                 {/* Real Timestamped Sessions Timeline */}
                 <RecentSessionsList
                   sessions={analytics.recent_sessions}
-                  games={games}
+                  games={activityGames}
                 />
               </div>
             )}
@@ -624,6 +643,29 @@ export function SettingsView({
                     {captureError}
                   </div>
                 )}
+
+                <div className="rounded-2xl bg-white/[0.05] p-5 flex items-center justify-between gap-4">
+                  <div>
+                    <div className="text-sm font-semibold text-white">
+                      {pick("Clips", "Clipping", "Clips", "Clips")}
+                    </div>
+                    <div className="text-xs text-white/50 mt-0.5">
+                      {pick(
+                        "Replay, raccourcis Clip et Marqueur, et auto-clips. Les screenshots restent actifs.",
+                        "Replay, Clip and Bookmark hotkeys, and auto-clips. Screenshots keep working.",
+                        "Repetición, atajos de Clip y Marcador, y auto-clips. Las capturas siguen activas.",
+                        "Replay, Clip- und Marker-Kürzel sowie Auto-Clips. Screenshots bleiben aktiv."
+                      )}
+                    </div>
+                  </div>
+                  <CorbelSwitch
+                    on={settings.capture.clips_enabled}
+                    label="Clipping"
+                    onChange={(v) => void applyCapturePatch({ clips_enabled: v })}
+                  />
+                </div>
+
+                <CaptureRepairCard />
 
                 {/* Global Hotkeys */}
                 <div className="rounded-2xl bg-white/[0.05] p-5 flex flex-col gap-5">
@@ -782,7 +824,7 @@ export function SettingsView({
                               }
                               className={`px-3 h-7 rounded-full text-xs font-semibold transition ${
                                 on
-                                  ? "bg-white text-zinc-950"
+                                  ? "bg-accent text-zinc-950"
                                   : "text-white/65 hover:text-white"
                               }`}
                             >
@@ -840,7 +882,7 @@ export function SettingsView({
                             }
                             className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -896,7 +938,7 @@ export function SettingsView({
                             onClick={() => void applyCapturePatch({ fps })}
                             className={`px-4 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -944,7 +986,7 @@ export function SettingsView({
                             }
                             className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -987,7 +1029,7 @@ export function SettingsView({
                             }
                             className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -1031,7 +1073,7 @@ export function SettingsView({
                             }
                             className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -1138,7 +1180,7 @@ export function SettingsView({
                         onClick={() => void applyCapturePatch({ audio_device: "auto" })}
                         className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                           (settings.capture.audio_device ?? "auto") === "auto"
-                            ? "bg-white text-zinc-950"
+                            ? "bg-accent text-zinc-950"
                             : "bg-white/[0.06] text-white/65 hover:text-white"
                         }`}
                       >
@@ -1155,7 +1197,7 @@ export function SettingsView({
                             onClick={() => void applyCapturePatch({ audio_device: dev })}
                             className={`px-3 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "bg-white/[0.06] text-white/65 hover:text-white"
                             }`}
                           >
@@ -1168,7 +1210,7 @@ export function SettingsView({
                         onClick={() => void applyCapturePatch({ audio_device: "none" })}
                         className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                           settings.capture.audio_device === "none"
-                            ? "bg-white text-zinc-950"
+                            ? "bg-accent text-zinc-950"
                             : "bg-white/[0.06] text-white/65 hover:text-white"
                         }`}
                       >
@@ -1202,7 +1244,7 @@ export function SettingsView({
                         onClick={() => void applyCapturePatch({ mic_device: "none" })}
                         className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                           (settings.capture.mic_device ?? "none") === "none"
-                            ? "bg-white text-zinc-950"
+                            ? "bg-accent text-zinc-950"
                             : "bg-white/[0.06] text-white/65 hover:text-white"
                         }`}
                       >
@@ -1227,7 +1269,7 @@ export function SettingsView({
                               }
                               className={`px-3 h-7 rounded-full text-xs font-semibold transition ${
                                 on
-                                  ? "bg-white text-zinc-950"
+                                  ? "bg-accent text-zinc-950"
                                   : "bg-white/[0.06] text-white/65 hover:text-white"
                               }`}
                             >
@@ -1310,7 +1352,7 @@ export function SettingsView({
                             }
                             className={`px-3 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -1625,7 +1667,7 @@ export function SettingsView({
                             }
                             className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -1772,9 +1814,42 @@ export function SettingsView({
                 {settings.custom_games.length > 0 && (
                   <div className="rounded-2xl bg-white/[0.05] p-5 flex flex-col gap-2.5">
                     <div className="text-xs font-semibold text-white/70 mb-1">
-                      {pick("Jeux ajoutés", "Added games", "Juegos añadidos", "Hinzugefügte Spiele")}{" "}
+                      {pick("Jeux ajoutés", "Added games", "Juegos añadidos", "Hinzugefügte Spiele", "Dodane gry")}{" "}
                       ({settings.custom_games.length})
                     </div>
+                    {showRunners && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 mb-1 border-b border-white/10">
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-white">
+                            {pick("Lanceur Windows par défaut", "Default Windows runner", "Ejecutor de Windows por defecto", "Standard-Windows-Runner", "Domyślny runner dla .exe")}
+                          </div>
+                          <div className="text-[11px] text-white/45">
+                            {pick(
+                              "Pour les .exe : Wine, umu-run ou une version de Proton. Chaque Proton choisi garde un préfixe par jeu.",
+                              "For .exe games: Wine, umu-run or a Proton build. A chosen Proton keeps one prefix per game.",
+                              "Para los .exe: Wine, umu-run o una versión de Proton. Cada Proton elegido usa un prefijo por juego.",
+                              "Für .exe-Spiele: Wine, umu-run oder ein Proton-Build. Ein gewähltes Proton nutzt ein Präfix pro Spiel.",
+                              "Dla gier .exe: Wine, umu-run albo wybrany Proton. Wybrany Proton trzyma osobny prefix dla każdej gry."
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <WineRunnerSelect
+                            runners={runners}
+                            value={settings.default_runner ?? ""}
+                            onChange={(r) => void setRunner(null, r)}
+                          />
+                          <button
+                            type="button"
+                            onClick={refreshRunners}
+                            title={pick("Actualiser", "Rescan", "Actualizar", "Neu suchen", "Odśwież")}
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-white/45 hover:text-white hover:bg-white/10 transition"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {settings.custom_games.map((cg) => (
                       <div
                         key={cg.id}
@@ -1788,6 +1863,14 @@ export function SettingsView({
                             {cg.exe_path}
                           </div>
                         </div>
+                        {showRunners && cg.exe_path.toLowerCase().endsWith(".exe") && (
+                          <WineRunnerSelect
+                            runners={runners}
+                            value={cg.runner ?? ""}
+                            defaultLabel={pick("Par défaut", "Default", "Predeterminado", "Standard", "Domyślny")}
+                            onChange={(r) => void setRunner(cg.id, r)}
+                          />
+                        )}
                         <button
                           onClick={() => void onRemoveCustomGame(cg.id)}
                           title={pick("Supprimer", "Delete", "Eliminar", "Löschen")}
@@ -1849,7 +1932,7 @@ export function SettingsView({
                             }
                             className={`flex items-center gap-2.5 rounded-xl p-2 pr-3 text-xs font-semibold transition ${
                               on
-                                ? "bg-white/15 ring-1 ring-white/70 text-white"
+                                ? "bg-accent/15 ring-1 ring-accent/70 text-white"
                                 : "bg-white/[0.05] text-white/70 hover:bg-white/10"
                             }`}
                           >
@@ -1904,7 +1987,7 @@ export function SettingsView({
                             }
                             className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -2060,6 +2143,7 @@ export function SettingsView({
                     />
                   </div>
                 </div>
+                <DevThemesSection />
               </div>
             )}
 
@@ -2090,7 +2174,7 @@ export function SettingsView({
                           onClick={() => void onUpdatePreferences({ language: opt.id })}
                           className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                             on
-                              ? "bg-white text-zinc-950"
+                              ? "bg-accent text-zinc-950"
                               : "text-white/65 hover:text-white"
                           }`}
                         >
@@ -2135,7 +2219,7 @@ export function SettingsView({
                             }
                             className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -2144,6 +2228,34 @@ export function SettingsView({
                         );
                       })}
                     </div>
+                  </div>
+
+                  <div className="border-t border-white/10 pt-4 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        {pick(
+                          "Sélectionner au survol",
+                          "Select on hover",
+                          "Seleccionar al pasar el ratón",
+                          "Beim Überfahren auswählen",
+                          "Zaznaczaj po najechaniu"
+                        )}
+                      </div>
+                      <div className="text-xs text-white/50 mt-0.5">
+                        {pick(
+                          "Survoler un jeu le sélectionne dans la bibliothèque et le mode plein écran",
+                          "Hovering a game selects it in the library and fullscreen mode",
+                          "Pasar el ratón sobre un juego lo selecciona en la biblioteca y el modo pantalla completa",
+                          "Überfahren wählt ein Spiel in der Bibliothek und im Vollbildmodus aus",
+                          "Najechanie na grę zaznacza ją w bibliotece i trybie pełnoekranowym"
+                        )}
+                      </div>
+                    </div>
+                    <CorbelSwitch
+                      on={settings.hover_select ?? false}
+                      label={pick("Sélectionner au survol", "Select on hover", "Seleccionar al pasar el ratón", "Beim Überfahren auswählen", "Zaznaczaj po najechaniu")}
+                      onChange={(next) => void onUpdatePreferences({ hover_select: next })}
+                    />
                   </div>
 
                   <div className="border-t border-white/10 pt-4 flex items-center justify-between gap-4">
@@ -2243,7 +2355,7 @@ export function SettingsView({
                             }
                             className={`px-3.5 h-7 rounded-full text-xs font-semibold transition ${
                               on
-                                ? "bg-white text-zinc-950"
+                                ? "bg-accent text-zinc-950"
                                 : "text-white/65 hover:text-white"
                             }`}
                           >
@@ -2601,5 +2713,76 @@ export function SettingsView({
       </div>
       </div>
     </motion.section>
+  );
+}
+
+/** Installs missing capture deps (ffmpeg) and restarts the replay buffer from scratch. */
+function CaptureRepairCard() {
+  const { pick } = useI18n();
+  const [state, setState] = useState<"idle" | "busy" | { ok: string } | { error: string }>("idle");
+  const run = async () => {
+    setState("busy");
+    try {
+      const status = await api.repairCapture();
+      await refreshPlatformInfo();
+      setState({
+        ok: pick(
+          `Replay actif (${status.encoder})`,
+          `Replay running (${status.encoder})`,
+          `Repetición activa (${status.encoder})`,
+          `Replay läuft (${status.encoder})`,
+          `Replay działa (${status.encoder})`
+        ),
+      });
+    } catch (e) {
+      setState({ error: String(e) });
+    }
+  };
+  return (
+    <div className="rounded-2xl bg-white/[0.05] p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-white">
+          {pick("Dépendances de capture", "Capture dependencies", "Dependencias de captura", "Aufnahme-Abhängigkeiten", "Zależności nagrywania")}
+        </p>
+        <p className={`mt-1 text-xs leading-relaxed ${typeof state === "object" && "error" in state ? "text-amber-300" : "text-white/50"}`}>
+          {typeof state === "object"
+            ? "error" in state
+              ? state.error
+              : state.ok
+            : pick(
+                "Installe FFmpeg s'il manque et relance le replay de zéro.",
+                "Installs FFmpeg if it's missing and restarts replay from scratch.",
+                "Instala FFmpeg si falta y reinicia la repetición desde cero.",
+                "Installiert FFmpeg falls nötig und startet Replay neu.",
+                "Instaluje FFmpeg, jeśli go brakuje, i uruchamia replay od nowa."
+              )}
+        </p>
+      </div>
+      <button
+        type="button"
+        disabled={state === "busy"}
+        onClick={() => void run()}
+        className="h-10 px-5 rounded-full bg-white text-zinc-950 text-sm font-semibold hover:bg-zinc-200 transition disabled:opacity-60"
+      >
+        {state === "busy"
+          ? pick("Réparation…", "Repairing…", "Reparando…", "Repariere…", "Naprawianie…")
+          : pick("Installer et réparer", "Install & repair", "Instalar y reparar", "Installieren & reparieren", "Zainstaluj i napraw")}
+      </button>
+    </div>
+  );
+}
+
+function DevThemesSection() {
+  const { pick } = useI18n();
+  const { unlocked } = useDevTheme();
+  const { overhauls } = usePluginRegistry();
+  if (!unlocked && overhauls.length === 0) return null;
+  return (
+    <div className="rounded-2xl bg-white/[0.03] p-5 flex flex-col gap-3">
+      <div className="text-xs font-medium text-white/35 uppercase tracking-wider">
+        {pick("Thèmes dev", "Dev themes", "Temas dev", "Dev-Themes", "Motywy dev")}
+      </div>
+      <ThemeList />
+    </div>
   );
 }

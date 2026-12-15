@@ -17,6 +17,9 @@ import type {
   PlatformInfo,
   PlaytimeAnalytics,
   PluginInfo,
+  UserPluginInfo,
+  UserPluginSource,
+  WineRunner,
   ProfileCustomization,
   ReplayStatus,
   ShareLinkResult,
@@ -118,6 +121,8 @@ export interface AchievementOverviewGame {
 
 export const api = {
   getPlatformInfo: () => invoke<PlatformInfo>("get_platform_info"),
+  /** Resolves true when Kuro must restart to pick up the new ffmpeg. */
+  installFfmpeg: () => invoke<boolean>("install_ffmpeg"),
   getSteamPath: () => invoke<string | null>("get_steam_path"),
   getEpicPath: () => invoke<string | null>("get_epic_path"),
   getLauncherDiagnostics: () =>
@@ -135,12 +140,27 @@ export const api = {
   getSettings: () => invoke<AppSettings>("get_settings"),
   getPlugins: () => invoke<PluginInfo[]>("get_plugins"),
   getGamepadStatus: () => invoke<boolean>("get_gamepad_status"),
+  steamGridDbGet: <T,>(apiKey: string, path: string) => invoke<T>("steamgriddb_get", { apiKey, path }),
+  setTrayRecent: (games: { id: string; name: string }[]) => invoke<void>("set_tray_recent", { games }),
   saveCollections: (collections: GameCollection[]) =>
     invoke<AppSettings>("save_collections", { collections }),
   updateGamepadSettings: (enabled: boolean, homeShortcut: boolean) =>
     invoke<AppSettings>("update_gamepad_settings", { enabled, homeShortcut }),
   setPluginEnabled: (id: string, enabled: boolean) =>
     invoke<PluginInfo[]>("set_plugin_enabled", { id, enabled }),
+  listUserPlugins: () => invoke<UserPluginInfo[]>("list_user_plugins"),
+  setUserPluginEnabled: (id: string, enabled: boolean) =>
+    invoke<UserPluginInfo[]>("set_user_plugin_enabled", { id, enabled }),
+  readUserPlugin: (id: string) => invoke<UserPluginSource>("read_user_plugin", { id }),
+  openUserPluginsFolder: () => invoke<void>("open_user_plugins_folder"),
+  nativePluginCall: <T = unknown>(id: string, method: string, params?: unknown) =>
+    invoke<T>("native_plugin_call", { id, method, params: params ?? null }),
+  nativePluginStop: (id: string) => invoke<void>("native_plugin_stop", { id }),
+  buildNativePlugin: (id: string) => invoke<string>("build_native_plugin", { id }),
+  listWineRunners: () => invoke<WineRunner[]>("list_wine_runners"),
+  /** `gameId` null sets the default runner. */
+  setWineRunner: (gameId: string | null, runner: string) =>
+    invoke<AppSettings>("set_wine_runner", { gameId, runner }),
   updatePreferences: (preferences: LauncherPreferences) =>
     invoke<AppSettings>("update_preferences", { preferences }),
   updateProfileCustomization: (profile: ProfileCustomization) =>
@@ -210,6 +230,10 @@ export const api = {
   listAudioDevices: () => invoke<string[]>("list_audio_devices"),
   getReplayStatus: () => invoke<ReplayStatus>("get_replay_status"),
   startReplayBuffer: () => invoke<ReplayStatus>("start_replay_buffer"),
+  /** Installs ffmpeg if needed, clears cached probes and restarts the replay buffer. */
+  repairCapture: () => invoke<ReplayStatus>("repair_capture"),
+  updateDevTheme: (theme: string, unlocked: boolean, options: Record<string, boolean>) =>
+    invoke<AppSettings>("update_dev_theme", { theme, unlocked, options }),
   stopReplayBuffer: () => invoke<ReplayStatus>("stop_replay_buffer"),
   saveReplayClip: () => invoke<CaptureItem>("save_replay_clip"),
   trimClip: (path: string, startSec: number, endSec: number) =>

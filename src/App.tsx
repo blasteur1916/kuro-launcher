@@ -33,9 +33,25 @@ import { BrandLogo } from "./components/BrandLogo";
 import { Download, X } from "lucide-react";
 import { Toast, toastKind, type ToastMessage } from "./components/Toast";
 import { dlog, watchFrames } from "./lib/debug";
+import { refreshPlatformInfo } from "./lib/platformInfo";
+import { DevThemeProvider, useDevThemeController } from "./themes/DevThemeContext";
+import { ThemePicker, useLogoTaps } from "./themes/ThemePicker";
+import type { ThemeLaunch } from "./themes/types";
+import { syncLauncher, syncPlugins, usePluginRegistry } from "./plugins/host";
+import { PluginTabView } from "./plugins/PluginTabView";
+
+/** `--accent` (r g b) per palette: the colour of selected pills, tabs and chips. */
+const ACCENT_RGB: Record<string, string> = {
+  mono: "255 255 255",
+  ocean: "86 163 217",
+  sage: "143 209 173",
+  amber: "246 201 108",
+};
 
 // Settings (charts, plugins…) and Captures (video editor) are most of the UI
 // code: split out so startup only parses the home screen, then preloaded once idle.
+const EMPTY_IMAGES: Record<string, string> = {};
+
 const loadSettingsView = () => import("./components/SettingsView");
 const loadCapturesView = () => import("./components/CapturesView");
 const SettingsView = lazy(() => loadSettingsView().then((m) => ({ default: m.SettingsView })));
@@ -104,6 +120,7 @@ export default function App() {
       max_storage_gb: 0,
       overlay_enabled: true,
       overlay_position: "top-right",
+      clips_enabled: true,
     },
   });
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("activity");
@@ -144,6 +161,7 @@ export default function App() {
   const [launching, setLaunching] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [justLaunched, setJustLaunched] = useState(false);
+  const [themeLaunch, setThemeLaunch] = useState<ThemeLaunch | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [bootMessage, setBootMessage] = useState("");
@@ -312,6 +330,13 @@ export default function App() {
     return installSmoothWheelScroll(!(settings.reduced_motion ?? false));
   }, [settings.reduced_motion]);
 
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--accent",
+      ACCENT_RGB[settings.accent_palette ?? "mono"] ?? ACCENT_RGB.mono
+    );
+  }, [settings.accent_palette]);
+
   // The fullscreen mode also takes the whole screen; leaving it restores the window.
   const bigScreenMounted = useRef(false);
   useEffect(() => {
@@ -372,6 +397,12 @@ export default function App() {
     // Thumbnails finished generating in the background: swap them in without the refresh spinner
     const unlistenThumbs = listen("thumbs-updated", () => {
       void api.getGames().then(setGames).catch(() => {});
+      void api.getUninstalledSteamGames().then(setUninstalledSteamGames).catch(() => {});
+    });
+
+    // Clipping toggled from the tray menu.
+    const unlistenCaptureSettings = listen<AppSettings>("capture-settings-changed", (event) => {
+      setSettings(event.payload);
     });
 
     const unlistenReplay = listen<ReplayStatus>(
@@ -387,6 +418,7 @@ export default function App() {
       void unlistenPlaytime.then((fn) => fn());
       void unlistenLibrary.then((fn) => fn());
       void unlistenReplay.then((fn) => fn());
+      void unlistenCaptureSettings.then((fn) => fn());
       void unlistenThumbs.then((fn) => fn());
     };
   }, [showToast, loadLibrary]);
@@ -514,6 +546,23 @@ export default function App() {
     }
   }, [showUninstalledSteam, uninstalledSteamGames.length, loadUninstalledSteam]);
 
+  // Playtime stats cover every owned game, not only installed ones.
+  const triedUninstalledForStats = useRef(false);
+  useEffect(() => {
+    if (viewMode === "settings" && uninstalledSteamGames.length === 0 && !triedUninstalledForStats.current) {
+      triedUninstalledForStats.current = true;
+      void loadUninstalledSteam(false);
+    }
+  }, [viewMode, uninstalledSteamGames.length, loadUninstalledSteam]);
+
+  const activityGames = useMemo(() => {
+    const ids = new Set(games.map((g) => g.id));
+    const played = uninstalledSteamGames.filter(
+      (g) => !ids.has(g.id) && (g.playtime_minutes > 0 || g.last_played > 0)
+    );
+    return played.length > 0 ? [...games, ...played] : games;
+  }, [games, uninstalledSteamGames]);
+
   const handleToggleShowUninstalled = () => {
     setShowUninstalledSteam((prev) => {
       const next = !prev;
@@ -548,8 +597,11 @@ export default function App() {
     }
 
     setLaunching(true);
+    const nonce = Date.now();
+    setThemeLaunch({ game, status: "running", nonce });
     try {
       await api.launchGame(game.id, game.source, game.exe_path);
+      setThemeLaunch({ game, status: "ok", nonce });
       setJustLaunched(true);
       showToast(
         pick(
@@ -568,6 +620,7 @@ export default function App() {
         void getCurrentWindow().minimize();
       }
     } catch (err) {
+      setThemeLaunch({ game, status: "error", message: String(err), nonce });
       showToast(
         `${pick("Erreur", "Error", "Error", "Fehler")}: ${String(err)}`
       );
@@ -630,14 +683,20 @@ export default function App() {
       default_sort: patch.default_sort ?? settings.default_sort ?? "recent",
       hide_unplayed_quick:
         patch.hide_unplayed_quick ?? settings.hide_unplayed_quick ?? false,
+      hover_select: patch.hover_select ?? settings.hover_select ?? false,
       minimize_on_launch:
         patch.minimize_on_launch ?? settings.minimize_on_launch ?? false,
       process_poll_secs: patch.process_poll_secs ?? settings.process_poll_secs ?? 3,
       language: patch.language ?? settings.language ?? detectSystemLanguage(),
       auto_update: patch.auto_update ?? settings.auto_update ?? true,
     };
-    const updated = await api.updatePreferences(nextPrefs);
-    setSettings(updated);
+    // Show the change right away; the saved settings replace it when they arrive.
+    setSettings((prev) => ({ ...prev, ...nextPrefs }));
+    try {
+      setSettings(await api.updatePreferences(nextPrefs));
+    } catch (err) {
+      showToast(String(err));
+    }
   };
 
   const handleUpdateProfileCustom = async (profile: ProfileCustomization) => {
@@ -745,6 +804,20 @@ export default function App() {
     }
   };
 
+  const handleSetCustomCover = async (gameId: string, url: string) => {
+    try {
+      setSettings(await api.setCustomCover(gameId, url));
+      await loadLibrary();
+      showToast(
+        url
+          ? pick("Image du jeu mise à jour", "Game image updated", "Imagen del juego actualizada", "Spielbild aktualisiert", "Zaktualizowano obraz gry")
+          : pick("Image d'origine restaurée", "Original image restored", "Imagen original restaurada", "Originalbild wiederhergestellt", "Przywrócono oryginalny obraz")
+      );
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
   const handleSetCustomHero = async (gameId: string, heroUrl: string) => {
     const updated = await api.setCustomHero(gameId, heroUrl);
     setSettings(updated);
@@ -774,6 +847,21 @@ export default function App() {
         `${pick("Erreur", "Error", "Error", "Fehler")}: ${String(err)}`
       );
     }
+  };
+
+  const handleRepairCapture = async () => {
+    const status = await api.repairCapture();
+    setReplayStatus(status);
+    await refreshPlatformInfo();
+    showToast(
+      pick(
+        `Replay réparé (${status.encoder})`,
+        `Replay repaired (${status.encoder})`,
+        `Repetición reparada (${status.encoder})`,
+        `Replay repariert (${status.encoder})`,
+        `Replay naprawiony (${status.encoder})`
+      )
+    );
   };
 
   const handleToggleReplay = async () => {
@@ -1147,6 +1235,110 @@ export default function App() {
     setAvailableUpdate(null);
   };
 
+  const devTheme = useDevThemeController(
+    {
+      theme: settings.dev_theme ?? "",
+      unlocked: settings.dev_themes_unlocked ?? false,
+      options: settings.dev_theme_options ?? {},
+    },
+    (next) => {
+      setSettings((prev) => ({
+        ...prev,
+        dev_theme: next.theme,
+        dev_themes_unlocked: next.unlocked,
+        dev_theme_options: next.options,
+      }));
+      void api.updateDevTheme(next.theme, next.unlocked, next.options).then(setSettings).catch(() => {});
+    }
+  );
+  const logoTaps = useLogoTaps(() => {
+    devTheme.unlock();
+    devTheme.setPickerOpen(true);
+  });
+  const ThemeNav = devTheme.theme?.components?.NavBar ?? NavBar;
+  const ThemeHome = devTheme.theme?.components?.Home;
+  const ThemeLibrary = devTheme.theme?.components?.Library;
+  const ThemeLaunchOverlay = devTheme.theme?.components?.LaunchOverlay;
+  const ThemeOverlay = devTheme.theme?.components?.Overlay;
+  const pluginTabs = usePluginRegistry().tabs;
+  const activePluginTab = pluginTabs.find((t) => t.view === viewMode);
+  const navTabs = useMemo(() => pluginTabs.map(({ view, label }) => ({ view, label })), [pluginTabs]);
+
+  useEffect(() => {
+    void syncPlugins();
+  }, []);
+
+  // Community plugins read the launcher through this bridge (src/plugins/host.ts).
+  useEffect(() => {
+    syncLauncher(
+      {
+        games: sortedGames,
+        runningGameIds,
+        selectedGame,
+        activeView: viewMode,
+        language: lang,
+        customCovers: settings.custom_covers ?? EMPTY_IMAGES,
+        customHeroes: settings.custom_heroes ?? EMPTY_IMAGES,
+      },
+      {
+        play: (g) => void handlePlay(g),
+        stop: (g) => void handleStop(g),
+        select: handleSelectGame,
+        openDetails: (g) => setDetailsGameId(g.id),
+        navigate: (mode) => {
+          if (mode === "library") setLibraryFilter("all");
+          setViewMode(mode);
+        },
+        toast: showToast,
+        setCover: (g, url) => handleSetCustomCover(g.id, url),
+        setHero: (g, url) => handleSetCustomHero(g.id, url),
+      }
+    );
+  });
+
+  // Tray menu: "Recent games" launches, the quick links open a page.
+  const trayActions = useRef({ games: sortedGames, play: handlePlay, navigate: (_: ViewMode) => {} });
+  trayActions.current = {
+    games: sortedGames,
+    play: handlePlay,
+    navigate: (mode) => {
+      if (mode === "library") setLibraryFilter("all");
+      setViewMode(mode);
+    },
+  };
+  useEffect(() => {
+    const unlisten = listen<{ action: "play"; id: string } | { action: "navigate"; view: ViewMode }>("tray-action", ({ payload }) => {
+      const t = trayActions.current;
+      if (payload.action === "navigate") t.navigate(payload.view);
+      else {
+        const game = t.games.find((g) => g.id === payload.id);
+        if (game) void t.play(game);
+      }
+    });
+    return () => void unlisten.then((fn) => fn());
+  }, []);
+  const trayRecent = useMemo(
+    () =>
+      sortedGames
+        .filter((g) => g.last_played > 0)
+        .sort((a, b) => b.last_played - a.last_played)
+        .slice(0, 8)
+        .map((g) => ({ id: g.id, name: g.name })),
+    [sortedGames]
+  );
+  useEffect(() => {
+    void api.setTrayRecent(trayRecent).catch(() => {});
+  }, [trayRecent]);
+
+  // A plugin tab that disappears (plugin turned off) sends the user home.
+  useEffect(() => {
+    if (viewMode.startsWith("plugin:") && !activePluginTab) setViewMode("hero");
+  }, [viewMode, activePluginTab]);
+  const openLibrary = () => {
+    setLibraryFilter("all");
+    setViewMode("library");
+  };
+
   const handleSelectGame = (game: Game) => {
     setSelectedGameId(game.id);
     setHeroSelectionNonce((n) => n + 1);
@@ -1158,10 +1350,11 @@ export default function App() {
 
   return (
     <I18nProvider language={lang}>
+      <DevThemeProvider value={devTheme}>
       <MotionConfig reducedMotion={settings.reduced_motion ? "always" : "user"}>
       <div className={`relative h-screen w-screen overflow-hidden bg-zinc-950 text-white select-none ${settings.reduced_motion ? "perf-eco" : ""}`}>
         {/* Dynamic Hero Background (randomized on selection unless custom, plus slideshow) */}
-        <HeroBackdrop
+        {!ThemeHome && <HeroBackdrop
           game={selectedGame}
           dimmed={viewMode !== "hero"}
           vignette={settings.hero_vignette ?? "normal"}
@@ -1170,16 +1363,19 @@ export default function App() {
           )}
           reducedMotion={settings.reduced_motion ?? false}
           selectionNonce={heroSelectionNonce}
-        />
+        />}
 
         {/* Left Navigation Dock */}
-        <NavBar
+        <ThemeNav
           activeView={viewMode}
           onSelectView={(mode) => {
             if (mode === "library") setLibraryFilter("all");
             if (mode === "settings") setSettingsTab("activity");
             setViewMode(mode);
           }}
+          onLogoTap={logoTaps.tap}
+          logoGlitch={logoTaps.glitch}
+          pluginTabs={navTabs}
         />
 
         {/* Frameless Title Bar + Top-Right Quick Game Dock & Profile */}
@@ -1226,7 +1422,24 @@ export default function App() {
         {/* Right Friends Dock */}
 
         {/* Main Hero Foreground View + Scrollable Game Dossier below */}
-        {viewMode === "hero" && (
+        {viewMode === "hero" && ThemeHome && (
+          <div className="relative z-10 h-full w-full overflow-y-auto no-scrollbar">
+            <ThemeHome
+              games={sortedGames}
+              recentGames={recentGames}
+              selectedGame={selectedGame}
+              runningGameIds={runningGameIds}
+              launching={launching}
+              onSelect={handleSelectGame}
+              onPlay={(g) => void handlePlay(g)}
+              onStop={(g) => void handleStop(g)}
+              onToggleFavorite={(g) => void handleToggleFavorite(g)}
+              onOpenDetails={(g) => setDetailsGameId(g.id)}
+              onOpenLibrary={openLibrary}
+            />
+          </div>
+        )}
+        {viewMode === "hero" && !ThemeHome && (
           <div
             ref={heroScrollRef}
             onScroll={(e) => {
@@ -1291,10 +1504,27 @@ export default function App() {
           custom={nav.instant}
           onExitComplete={() => dlog("nav", "overlay exit complete", { viewMode })}
         >
+          {viewMode === "library" && ThemeLibrary && (
+            <Suspense key="library-theme" fallback={null}>
+              <ThemeLibrary
+                games={sortedGames}
+                uninstalledGames={uninstalledSteamGames}
+                runningGameIds={runningGameIds}
+                onSelect={handleSelectGame}
+                onPlay={(g) => void handlePlay(g)}
+                onStop={(g) => void handleStop(g)}
+                onToggleFavorite={(g) => void handleToggleFavorite(g)}
+                onOpenDetails={(g) => setDetailsGameId(g.id)}
+                onClose={() => setViewMode("hero")}
+              />
+            </Suspense>
+          )}
+
           {/* Full Library Grid Overlay */}
-          {viewMode === "library" && (
+          {viewMode === "library" && !ThemeLibrary && (
             <Suspense key="library" fallback={null}>
             <LibraryGrid
+              hoverSelect={settings.hover_select ?? false}
               games={sortedGames}
               uninstalledGames={showUninstalledSteam ? uninstalledSteamGames : []}
               showUninstalled={showUninstalledSteam}
@@ -1322,19 +1552,7 @@ export default function App() {
               onRefresh={() => void loadLibrary()}
               refreshing={refreshingLibrary}
               customCoverIds={customCoverIds}
-              onSetCover={async (gameId, url) => {
-                try {
-                  setSettings(await api.setCustomCover(gameId, url));
-                  await loadLibrary();
-                  showToast(
-                    url
-                      ? pick("Image du jeu mise à jour", "Game image updated", "Imagen del juego actualizada", "Spielbild aktualisiert", "Zaktualizowano obraz gry")
-                      : pick("Image d'origine restaurée", "Original image restored", "Imagen original restaurada", "Originalbild wiederhergestellt", "Przywrócono oryginalny obraz")
-                  );
-                } catch (err) {
-                  showToast(String(err));
-                }
-              }}
+              onSetCover={handleSetCustomCover}
             />
             </Suspense>
           )}
@@ -1351,6 +1569,7 @@ export default function App() {
                 hasFriendsDock={hasFriendsDock}
                 hasDiscordWebhook={Boolean(settings.discord_webhook_url?.trim())}
                 onToggleReplay={handleToggleReplay}
+                onRepairCapture={handleRepairCapture}
                 onSaveClip={handleSaveClip}
                 onAddBookmark={handleAddBookmark}
                 onTogglePin={handleTogglePinCapture}
@@ -1387,6 +1606,10 @@ export default function App() {
             </Suspense>
           )}
 
+          {activePluginTab && (
+            <PluginTabView key={activePluginTab.view} tab={activePluginTab} onClose={() => setViewMode("hero")} />
+          )}
+
           {/* Settings & Activity Overlay */}
           {viewMode === "settings" && (
             <Suspense key="settings" fallback={null}>
@@ -1395,6 +1618,7 @@ export default function App() {
                 analytics={analytics}
                 initialTab={settingsTab}
                 games={games}
+                activityGames={activityGames}
                 steamPath={steamPath}
                 epicPath={epicPath}
                 profile={social?.profile ?? null}
@@ -1422,6 +1646,7 @@ export default function App() {
                 onAddCustomGame={handleAddCustomGame}
                 onRemoveCustomGame={handleRemoveCustomGame}
                 onRescanSteam={() => void loadLibrary()}
+                onSettingsChanged={setSettings}
                 onClose={() => setViewMode("hero")}
               />
             </Suspense>
@@ -1557,6 +1782,7 @@ export default function App() {
           <AnimatePresence>
             {bigScreen && (
               <BigScreenView
+                hoverSelect={settings.hover_select ?? false}
                 games={sortedGames}
                 collections={settings.collections ?? []}
                 runningGameIds={runningGameIds}
@@ -1570,10 +1796,26 @@ export default function App() {
           </AnimatePresence>
         </Suspense>
 
+        {ThemeLaunchOverlay && <ThemeLaunchOverlay launch={themeLaunch} />}
+        {ThemeOverlay && (
+          <ThemeOverlay
+            games={sortedGames}
+            activeView={viewMode}
+            navigate={(mode) => {
+              if (mode === "library") setLibraryFilter("all");
+              setViewMode(mode);
+            }}
+            play={(g) => void handlePlay(g)}
+            select={handleSelectGame}
+          />
+        )}
+        <ThemePicker />
+
         {/* Notification */}
         <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     </MotionConfig>
+    </DevThemeProvider>
     </I18nProvider>
   );
 }

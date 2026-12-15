@@ -1,0 +1,16 @@
+/* Loaded while the plugin is on. Prefix your classes with the plugin id. */
+.starter-card {
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.05);
+  padding: 16px 20px;
+}
+.starter-card:hover { background: rgb(255 255 255 / 0.08); }
+.starter-cover {
+  width: 48px; height: 64px; border-radius: 8px; object-fit: cover;
+  background: rgb(255 255 255 / 0.06);
+}
+
+/* Overhaul CSS: only applies while "Starter accent" is the selected look. */
+.starter-accent { --starter-accent: #7c5cff; }
+.starter-accent button.bg-white { background: var(--starter-accent) !important; color: white !important; }
+.starter--accent-rounded button { border-radius: 9999px !important; }

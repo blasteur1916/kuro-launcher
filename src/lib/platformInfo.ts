@@ -4,6 +4,7 @@ import type { PlatformInfo } from "../types";
 
 let cached: PlatformInfo | null = null;
 let pending: Promise<PlatformInfo | null> | null = null;
+const listeners = new Set<(info: PlatformInfo | null) => void>();
 
 /** Resolve platform info once, before first render, so gated UI never pops in. */
 export function preloadPlatformInfo(): Promise<PlatformInfo | null> {
@@ -19,14 +20,25 @@ function load(): Promise<PlatformInfo | null> {
   return pending;
 }
 
+/** Re-detects (e.g. after installing ffmpeg) and updates every mounted hook. */
+export async function refreshPlatformInfo(): Promise<PlatformInfo | null> {
+  cached = null;
+  pending = null;
+  const info = await load();
+  listeners.forEach((fn) => fn(info));
+  return info;
+}
+
 /** What this OS/machine supports. `null` until loaded; treat null as "not available". */
 export function usePlatformInfo(): PlatformInfo | null {
   const [info, setInfo] = useState<PlatformInfo | null>(cached);
   useEffect(() => {
     let alive = true;
     void load().then((i) => alive && setInfo(i));
+    listeners.add(setInfo);
     return () => {
       alive = false;
+      listeners.delete(setInfo);
     };
   }, []);
   return info;

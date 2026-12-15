@@ -113,6 +113,12 @@ pub fn library_fingerprint() -> u64 {
             paths.push(home.join(rel));
         }
     }
+    #[cfg(target_os = "linux")]
+    for dir in crate::cartridges::data_dirs() {
+        paths.push(dir.join("games"));
+    }
+    #[cfg(target_os = "linux")]
+    paths.extend(crate::an_anime::config_paths());
 
     let secs = |m: &fs::Metadata| {
         m.modified()
@@ -200,6 +206,13 @@ pub fn get_debug_log_path(app: AppHandle) -> Option<String> {
 #[tauri::command]
 pub fn get_platform_info() -> crate::platform::PlatformInfo {
     crate::platform::platform_info()
+}
+
+#[tauri::command]
+pub async fn install_ffmpeg() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(crate::platform::install_ffmpeg)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -625,7 +638,9 @@ pub fn launch_game(
             .as_ref()
             .map(|g| g.name.clone())
             .unwrap_or_else(|| id.clone());
-        let resolved_exe = exe_path.clone().or_else(|| found.and_then(|g| g.exe_path));
+        // Paths come from our own scan, never from the webview: it must not be able to
+        // start an arbitrary program.
+        let resolved_exe = found.and_then(|g| g.exe_path);
         trigger_launch_boost_if_enabled(&settings, &id, gname, resolved_exe.clone());
         launch_external_launcher_game(
             &id,
@@ -640,7 +655,15 @@ pub fn launch_game(
         return Ok(());
     }
 
-    let path_str = exe_path.ok_or_else(|| crate::tr!("Chemin .exe manquant", "Missing .exe path"))?;
+    // Only games the user added themselves; the path is read from the settings,
+    // not taken from the webview.
+    let _ = exe_path;
+    let path_str = settings
+        .custom_games
+        .iter()
+        .find(|g| g.id == id)
+        .map(|g| g.exe_path.clone())
+        .ok_or_else(|| crate::tr!("Jeu introuvable", "Game not found"))?;
     let path = Path::new(&path_str);
     if !path.exists() {
         return Err(crate::tr!("Exécutable introuvable: {path_str}", "Program not found: {path_str}"));
@@ -654,23 +677,22 @@ pub fn launch_game(
         .unwrap_or_else(|| id.clone());
     trigger_launch_boost_if_enabled(&settings, &id, custom_name, Some(path_str.clone()));
 
-    // Linux: Windows executables go through umu-run (Proton) or plain wine
+    // Linux: Windows executables go through the runner picked for this game
+    // (or the default one): umu-run, wine or a specific Proton.
     #[cfg(target_os = "linux")]
     let mut cmd = if path_str.to_ascii_lowercase().ends_with(".exe") {
-        let runner = if Command::new("umu-run")
-            .arg("--help")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok()
-        {
-            "umu-run"
-        } else {
-            "wine"
-        };
-        let mut c = Command::new(runner);
-        c.arg(path);
-        c
+        let runner = settings
+            .custom_games
+            .iter()
+            .find(|g| g.id == id)
+            .and_then(|g| g.runner.clone())
+            .unwrap_or_else(|| settings.default_runner.clone());
+        let prefix = app
+            .path()
+            .app_data_dir()
+            .map(|d| d.join("prefixes").join(&id))
+            .map_err(|e| crate::tr!("Dossier introuvable: {e}", "Folder not found: {e}"))?;
+        crate::wine_runners::command_for(&runner, path, &prefix)
     } else {
         Command::new(path)
     };
@@ -978,6 +1000,35 @@ pub fn set_plugin_enabled(
 }
 
 #[tauri::command]
+pub fn list_wine_runners() -> Vec<crate::wine_runners::WineRunner> {
+    crate::wine_runners::list_runners()
+}
+
+/// Runner for one custom game, or the default when `game_id` is None.
+/// `runner` = "" means auto / use the default.
+#[tauri::command]
+pub fn set_wine_runner(app: AppHandle, game_id: Option<String>, runner: String) -> Result<AppSettings, String> {
+    let runner = runner.trim().to_string();
+    if !crate::wine_runners::is_valid_runner(&runner) {
+        return Err(crate::tr!("Runner introuvable: {runner}", "Runner not found: {runner}"));
+    }
+    let mut settings = load_settings(&app);
+    match game_id {
+        Some(id) => {
+            let game = settings
+                .custom_games
+                .iter_mut()
+                .find(|g| g.id == id)
+                .ok_or_else(|| crate::tr!("Jeu introuvable", "Game not found"))?;
+            game.runner = (!runner.is_empty()).then_some(runner);
+        }
+        None => settings.default_runner = runner,
+    }
+    save_settings_to_disk(&app, &settings)?;
+    Ok(settings)
+}
+
+#[tauri::command]
 pub fn get_running_games(app: AppHandle) -> Vec<String> {
     collect_running_games_and_pids(&app).0
 }
@@ -1032,7 +1083,7 @@ pub fn stop_game(
             .install_dir
             .as_ref()
             .map(|dir| format!("{}\\", normalize_win_path(dir).trim_end_matches('\\')));
-        let resolved_exe = exe_path.or_else(|| epic_game.exe_path.clone());
+        let resolved_exe = epic_game.exe_path.clone();
         let norm_exe = resolved_exe.as_ref().map(|p| normalize_win_path(p));
         let exe_fname = resolved_exe
             .as_ref()
@@ -1096,9 +1147,7 @@ pub fn stop_game(
         {
             None
         } else {
-            exe_path
-                .or(target_game.exe_path)
-                .map(|p| normalize_win_path(&p))
+            target_game.exe_path.map(|p| normalize_win_path(&p))
         };
 
         for (pid, proc_info) in sys.processes() {
@@ -1141,13 +1190,13 @@ pub fn stop_game(
         }
     } else {
         let settings = load_settings(&app);
-        let resolved_exe = exe_path.or_else(|| {
-            settings
-                .custom_games
-                .into_iter()
-                .find(|g| g.id == id)
-                .map(|g| g.exe_path)
-        });
+        // Paths from the settings only: the webview must not pick which process to kill.
+        let _ = exe_path;
+        let resolved_exe = settings
+            .custom_games
+            .into_iter()
+            .find(|g| g.id == id)
+            .map(|g| g.exe_path);
         let path_str = resolved_exe.ok_or_else(|| crate::tr!("Chemin .exe introuvable", ".exe path not found"))?;
         let norm_exe = normalize_win_path(&path_str);
         let fname = Path::new(&path_str)
@@ -1217,6 +1266,7 @@ pub fn update_preferences(
     settings.reduced_motion = preferences.reduced_motion;
     settings.default_sort = preferences.default_sort;
     settings.hide_unplayed_quick = preferences.hide_unplayed_quick;
+    settings.hover_select = preferences.hover_select;
     settings.minimize_on_launch = preferences.minimize_on_launch;
     settings.process_poll_secs = preferences.process_poll_secs.clamp(2, 15);
     settings.auto_update = preferences.auto_update;
@@ -1225,6 +1275,22 @@ pub fn update_preferences(
         _ => "fr".to_string(),
     };
     crate::i18n::set_language(&settings.language);
+    save_settings_to_disk(&app, &settings)?;
+    crate::tray::refresh(&app);
+    Ok(settings)
+}
+
+#[tauri::command]
+pub fn update_dev_theme(
+    app: AppHandle,
+    theme: String,
+    unlocked: bool,
+    options: HashMap<String, bool>,
+) -> Result<AppSettings, String> {
+    let mut settings = load_settings(&app);
+    settings.dev_theme = theme.trim().to_string();
+    settings.dev_themes_unlocked = unlocked;
+    settings.dev_theme_options = options;
     save_settings_to_disk(&app, &settings)?;
     Ok(settings)
 }
@@ -1410,6 +1476,7 @@ pub async fn add_custom_game(
         last_played: 0,
         steam_appid,
         metadata_checked: true,
+        runner: None,
     };
 
     let mut settings = load_settings(&app);
@@ -2008,6 +2075,40 @@ pub fn set_custom_cover(app: AppHandle, game_id: String, cover_url: String) -> R
     Ok(settings)
 }
 
+/// GET on the SteamGridDB API for the built-in covers plugin (the API sends no
+/// CORS headers, so the webview can't call it directly). `path` is relative to
+/// `/api/v2`, e.g. `/search/autocomplete/portal` or `/grids/game/123?dimensions=600x900`.
+#[tauri::command]
+pub async fn steamgriddb_get(api_key: String, path: String) -> Result<serde_json::Value, String> {
+    let key = api_key.trim();
+    if key.is_empty() {
+        return Err(crate::tr!("Clé API SteamGridDB manquante", "Missing SteamGridDB API key"));
+    }
+    if !path.starts_with('/') || path.contains("..") || path.contains("://") {
+        return Err(format!("Invalid SteamGridDB path: {path}"));
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get(format!("https://www.steamgriddb.com/api/v2{path}"))
+        .bearer_auth(key)
+        .header("User-Agent", concat!("Kuro-Launcher/", env!("CARGO_PKG_VERSION")))
+        .send()
+        .await
+        .map_err(|e| crate::tr!("SteamGridDB injoignable: {e}", "Couldn't reach SteamGridDB: {e}"))?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        return Err(crate::tr!("Clé API SteamGridDB refusée", "SteamGridDB rejected the API key"));
+    }
+    // 404 = no game / no images: the API still answers with JSON ({success:false}).
+    if !status.is_success() && status != reqwest::StatusCode::NOT_FOUND {
+        return Err(format!("SteamGridDB HTTP {status}"));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn open_game_folder(
     app: AppHandle,
@@ -2074,6 +2175,13 @@ pub fn get_replay_status(app: AppHandle) -> ReplayStatus {
 #[tauri::command]
 pub fn start_replay_buffer(app: AppHandle) -> Result<ReplayStatus, String> {
     capture::start_replay_buffer(&app)
+}
+
+#[tauri::command]
+pub async fn repair_capture(app: AppHandle) -> Result<ReplayStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || capture::repair_capture(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2209,13 +2317,16 @@ pub fn update_capture_settings(
             || prev.capture.mic_noise_suppression != capture_settings.mic_noise_suppression);
 
     capture::sync_global_shortcuts(&app, &capture_settings)?;
+    let clips_toggled = prev.capture.clips_enabled != capture_settings.clips_enabled;
 
     let mut next = prev;
     next.capture = capture_settings;
     save_settings_to_disk(&app, &next)?;
     capture::enforce_storage_limit(&app);
 
-    if need_restart {
+    if clips_toggled {
+        capture::apply_clips_enabled(&app, &next.capture);
+    } else if need_restart {
         capture::stop_replay_buffer_process();
         let _ = capture::start_replay_buffer(&app);
     }
@@ -2586,8 +2697,20 @@ pub async fn get_uninstalled_steam_games(app: AppHandle) -> Vec<Game> {
         }
     }
 
+    let steam_path = crate::steam_local::detect_steam_path();
     for g in &mut owned {
         g.is_favorite = fav_set.contains(&g.id);
+        // Web API results only carry CDN art; Steam usually has it on disk already.
+        if let Some(sp) = &steam_path {
+            let (hero, logo, cover, icon) = crate::steam_local::find_local_steam_art(sp, &g.id);
+            for (slot, local) in [(&mut g.hero_url, hero), (&mut g.logo_url, logo), (&mut g.cover_url, cover), (&mut g.icon_url, icon)] {
+                if let Some(local) = local {
+                    *slot = local;
+                }
+            }
+        }
+        g.cover_url = crate::thumbs::cached_or_queue(&app, &g.cover_url, crate::thumbs::COVER_WIDTH);
+        g.icon_url = crate::thumbs::cached_or_queue(&app, &g.icon_url, crate::thumbs::ICON_WIDTH);
     }
     owned.sort_by(|a, b| {
         b.last_played

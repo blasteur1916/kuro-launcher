@@ -1,0 +1,14 @@
+{
+  "name": "kuro-plugin-jsx-template",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/index.tsx --bundle --format=esm --jsx=automatic --target=es2022 --alias:react=./shims/react.js --alias:react/jsx-runtime=./shims/jsx-runtime.js --outfile=dist/index.js",
+    "watch": "npm run build -- --watch"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.3"
+  }
+}

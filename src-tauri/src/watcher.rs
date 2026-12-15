@@ -434,6 +434,9 @@ fn request_auto_clip(
     post_roll: Duration,
     event_at: SystemTime,
 ) {
+    if !load_settings(app).capture.clips_enabled {
+        return;
+    }
     let now = Instant::now();
     let clip_end = event_at + post_roll.max(Duration::from_secs(3));
     let mut slot = PENDING_AUTO_CLIP.lock().unwrap_or_else(|e| e.into_inner());

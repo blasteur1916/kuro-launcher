@@ -2083,6 +2083,28 @@ fn hoyo_registry_installs() -> Vec<(String, String)> {
     out
 }
 
+fn hoyo_game(prefix: &str, slug: &str, name: &str, dir: &Path, exe: &Path, art: &std::collections::HashMap<String, HoyoArt>) -> Game {
+    let a = art.get(prefix).cloned().unwrap_or_default();
+    Game {
+        id: format!("hoyo_{slug}"),
+        appid: Some(slug.to_string()),
+        name: name.to_string(),
+        source: "hoyo".to_string(),
+        size_on_disk: dir_size_quick(dir),
+        last_played: 0,
+        playtime_minutes: 0,
+        playtime_2weeks_minutes: 0,
+        exe_path: Some(exe.to_string_lossy().to_string()),
+        install_dir: Some(dir.to_string_lossy().to_string()),
+        hero_url: a.background.clone(),
+        logo_url: a.logo,
+        cover_url: a.background,
+        icon_url: a.icon,
+        is_favorite: false,
+        tag: "HoYoverse".to_string(),
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn scan_hoyo_games() -> Vec<Game> {
     let art = hoyo_art_cache().lock().map(|c| c.clone()).unwrap_or_default();
@@ -2096,42 +2118,38 @@ fn scan_hoyo_games() -> Vec<Game> {
         if !seen.insert(dir.to_ascii_lowercase()) {
             continue;
         }
-        let a = art.get(prefix).cloned().unwrap_or_default();
-        out.push(Game {
-            id: format!("hoyo_{slug}"),
-            appid: Some(slug.to_string()),
-            name: name.to_string(),
-            source: "hoyo".to_string(),
-            size_on_disk: dir_size_quick(root),
-            last_played: 0,
-            playtime_minutes: 0,
-            playtime_2weeks_minutes: 0,
-            exe_path: Some(exe.to_string_lossy().to_string()),
-            install_dir: Some(dir),
-            hero_url: a.background.clone(),
-            logo_url: a.logo,
-            cover_url: a.background,
-            icon_url: a.icon,
-            is_favorite: false,
-            tag: "HoYoverse".to_string(),
-        });
+        out.push(hoyo_game(prefix, slug, name, root, &exe, &art));
     }
     out
 }
 
-#[cfg(not(target_os = "windows"))]
+/// Linux: games installed through the an-anime-team launchers.
+#[cfg(target_os = "linux")]
+fn scan_hoyo_games() -> Vec<Game> {
+    let art = hoyo_art_cache().lock().map(|c| c.clone()).unwrap_or_default();
+    HOYO_GAMES
+        .iter()
+        .filter_map(|(prefix, slug, name, exes)| {
+            let launcher = crate::an_anime::launcher_for(slug)?;
+            let (dir, exe) = crate::an_anime::find_install(launcher, exes)?;
+            Some(hoyo_game(prefix, slug, name, &dir, &exe, &art))
+        })
+        .collect()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn scan_hoyo_games() -> Vec<Game> {
     Vec::new()
 }
 
-/// HoYoverse games ask for administrator rights (anti-cheat): `start` goes
+/// Gacha games ask for administrator rights (anti-cheat): `start` goes
 /// through ShellExecute, which shows the UAC prompt instead of failing.
 #[cfg(target_os = "windows")]
-fn launch_hoyo_game(exe_path: Option<&str>, extra: &[&str]) -> Result<(), String> {
+fn launch_elevated_game(exe_path: Option<&str>, extra: &[&str]) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let exe = exe_path
         .filter(|p| Path::new(p).is_file())
-        .ok_or_else(|| crate::tr!("Jeu HoYoverse introuvable", "HoYoverse game not found"))?;
+        .ok_or_else(|| crate::tr!("Jeu introuvable", "Game not found"))?;
     let mut cmd = Command::new("cmd");
     // Raw: `start` needs the literal empty title "" before the quoted path.
     cmd.raw_arg(format!("/C start \"\" \"{exe}\" {}", extra.join(" ")));
@@ -2144,9 +2162,125 @@ fn launch_hoyo_game(exe_path: Option<&str>, extra: &[&str]) -> Result<(), String
     Ok(())
 }
 
-#[cfg(not(target_os = "windows"))]
-fn launch_hoyo_game(_exe_path: Option<&str>, _extra: &[&str]) -> Result<(), String> {
-    Err(crate::tr!("Jeux HoYoverse disponibles sur Windows uniquement", "HoYoverse games are Windows-only"))
+/// Windows: the game binary; Linux: the an-anime-team launcher for `slug`.
+#[allow(unused_variables)]
+fn launch_gacha_game(slug: &str, exe_path: Option<&str>, extra: &[&str]) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    return launch_elevated_game(exe_path, extra);
+    #[cfg(target_os = "linux")]
+    return crate::an_anime::launch(slug);
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    Err(crate::tr!("Jeu non pris en charge sur ce système", "This game isn't supported on this system"))
+}
+
+/* ==========================================================================
+   Kuro Games: Wuthering Waves, Punishing: Gray Raven
+   ========================================================================== */
+
+/// (slug, name, executables, Steam app id for art).
+const KURO_GAMES: &[(&str, &str, &[&str], Option<&str>)] = &[
+    ("wuwa", "Wuthering Waves", &["Wuthering Waves.exe"], Some("3513350")),
+    ("pgr", "Punishing: Gray Raven", &["PGR.exe"], None),
+];
+
+fn kuro_game(slug: &str, name: &str, steam_id: Option<&str>, dir: &Path, exe: &Path) -> Game {
+    let cdn = |file: &str| {
+        steam_id
+            .map(|id| format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/{file}"))
+            .unwrap_or_default()
+    };
+    Game {
+        id: format!("kurogames_{slug}"),
+        appid: Some(steam_id.unwrap_or(slug).to_string()),
+        name: name.to_string(),
+        source: "kurogames".to_string(),
+        size_on_disk: dir_size_quick(dir),
+        last_played: 0,
+        playtime_minutes: 0,
+        playtime_2weeks_minutes: 0,
+        exe_path: Some(exe.to_string_lossy().to_string()),
+        install_dir: Some(dir.to_string_lossy().to_string()),
+        hero_url: cdn("library_hero.jpg"),
+        logo_url: cdn("logo.png"),
+        cover_url: cdn("library_600x900.jpg"),
+        icon_url: cdn("capsule_231x87.jpg"),
+        is_favorite: false,
+        tag: "Kuro Games".to_string(),
+    }
+}
+
+/// Folders the Kuro launchers registered (Uninstall keys named `KRInstall …`
+/// or published by Kuro), plus the default install folders.
+#[cfg(target_os = "windows")]
+fn kuro_install_dirs() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        for base in [
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        ] {
+            let Ok(root) = RegKey::predef(hive).open_subkey(base) else { continue };
+            for name in root.enum_keys().flatten() {
+                let Ok(sub) = root.open_subkey(&name) else { continue };
+                let get = |k: &str| sub.get_value::<String, _>(k).unwrap_or_default();
+                let publisher = get("Publisher").to_ascii_lowercase();
+                if !name.starts_with("KRInstall") && !publisher.contains("kuro") {
+                    continue;
+                }
+                for dir in [get("InstallPath"), get("InstallLocation")] {
+                    let dir = dir.trim().trim_matches('"').trim_end_matches(&['/', '\\'][..]);
+                    if !dir.is_empty() {
+                        out.push(PathBuf::from(dir));
+                    }
+                }
+                if let Some(parent) = clean_exe_path(&get("DisplayIcon")).as_deref().and_then(|e| Path::new(e).parent()) {
+                    out.push(parent.to_path_buf());
+                }
+            }
+        }
+    }
+    for drive in ['C', 'D', 'E'] {
+        for (_, name, ..) in KURO_GAMES {
+            out.push(PathBuf::from(format!(r"{drive}:\{}", name.replace(':', ""))));
+            out.push(PathBuf::from(format!(r"{drive}:\Program Files\{}", name.replace(':', ""))));
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn scan_kuro_games() -> Vec<Game> {
+    let dirs: Vec<PathBuf> = kuro_install_dirs().into_iter().filter(|d| d.is_dir()).collect();
+    let mut out = Vec::new();
+    for (slug, name, exes, steam_id) in KURO_GAMES {
+        let found = dirs.iter().find_map(|d| crate::an_anime::find_exe(d, exes));
+        if let Some(exe) = found {
+            let dir = exe.parent().unwrap_or(&exe).to_path_buf();
+            // Steam copies are already listed by the Steam scan.
+            if dir.to_string_lossy().to_ascii_lowercase().contains("steamapps") {
+                continue;
+            }
+            out.push(kuro_game(slug, name, *steam_id, &dir, &exe));
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn scan_kuro_games() -> Vec<Game> {
+    KURO_GAMES
+        .iter()
+        .filter_map(|(slug, name, exes, steam_id)| {
+            let launcher = crate::an_anime::launcher_for(slug)?;
+            let (dir, exe) = crate::an_anime::find_install(launcher, exes)?;
+            Some(kuro_game(slug, name, *steam_id, &dir, &exe))
+        })
+        .collect()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn scan_kuro_games() -> Vec<Game> {
+    Vec::new()
 }
 
 pub fn scan_other_launcher_games() -> Vec<Game> {
@@ -2161,13 +2295,16 @@ pub fn scan_other_launcher_games() -> Vec<Game> {
     games.extend(scan_xbox_games());
     games.extend(scan_roblox_games());
     games.extend(scan_hoyo_games());
+    games.extend(scan_kuro_games());
+    #[cfg(target_os = "linux")]
+    games.extend(crate::cartridges::scan_games());
     games
 }
 
 pub fn is_external_launcher_source(source: &str) -> bool {
     matches!(
         source,
-        "riot" | "battlenet" | "ubisoft" | "gog" | "ea" | "rockstar" | "recomp" | "xbox" | "roblox" | "hoyo"
+        "riot" | "battlenet" | "ubisoft" | "gog" | "ea" | "rockstar" | "recomp" | "xbox" | "roblox" | "hoyo" | "kurogames" | "cartridges"
     )
 }
 
@@ -2183,6 +2320,8 @@ pub fn is_external_launcher_id(id: &str) -> bool {
         || id.starts_with("xbox_")
         || id.starts_with("roblox_")
         || id.starts_with("hoyo_")
+        || id.starts_with("kurogames_")
+        || id.starts_with(crate::cartridges::ID_PREFIX)
 }
 
 pub fn is_ignored_launcher_helper(proc_name: &str) -> bool {
@@ -2251,6 +2390,10 @@ pub fn known_external_process_names(id: &str, name: &str) -> &'static [&'static 
         &["zenlesszonezero.exe"]
     } else if id_l == "hoyo_honkai3" || name_l.contains("honkai impact") {
         &["bh3.exe"]
+    } else if id_l == "kurogames_wuwa" || name_l.contains("wuthering waves") {
+        &["wuthering waves.exe", "client-win64-shipping.exe"]
+    } else if id_l == "kurogames_pgr" || name_l.contains("gray raven") {
+        &["pgr.exe"]
     } else if id_l.starts_with("roblox_") || name_l.contains("roblox") {
         &[
             "robloxplayerbeta.exe",
@@ -2296,8 +2439,13 @@ pub fn launch_external_launcher_game(
         return Ok(());
     }
 
-    if source == "hoyo" {
-        return launch_hoyo_game(exe_path, &extra_tokens);
+    if source == "hoyo" || source == "kurogames" {
+        let slug = id.split_once('_').map_or(id, |(_, s)| s);
+        return launch_gacha_game(slug, exe_path, &extra_tokens);
+    }
+
+    if source == "cartridges" {
+        return crate::cartridges::launch(id.strip_prefix(crate::cartridges::ID_PREFIX).unwrap_or(id));
     }
 
     if source == "recomp" {

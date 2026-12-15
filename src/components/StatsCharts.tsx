@@ -26,6 +26,12 @@ const PALETTE_HEX: Record<
   amber: ["#f6c96c", "#fde68a", "#d69429", "#fb923c", "#f59e0b"],
 };
 
+/** `hex` (#rrggbb) at `alpha`; with mono's #ffffff it's the old rgba(255,255,255,a). */
+const tint = (hex: string, alpha: number) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+};
+
 const HEAT_PALETTES: Record<AccentPalette, [string, string, string, string, string]> = {
   mono: [
     "rgba(255,255,255,0.06)",
@@ -359,7 +365,7 @@ export function ActivityKpiGrid({
                       style={{
                         background: isHighlighted
                           ? colors[0]
-                          : "rgba(255,255,255,0.24)",
+                          : tint(colors[0], 0.24),
                       }}
                     />
                   </div>
@@ -642,8 +648,8 @@ export function ActivityKpiGrid({
                         background: isHighlighted
                           ? colors[0]
                           : hoveredTopGame !== null
-                            ? "rgba(255,255,255,0.16)"
-                            : "rgba(255,255,255,0.28)",
+                            ? tint(colors[0], 0.16)
+                            : tint(colors[0], 0.28),
                       }}
                     />
                   </div>
@@ -893,9 +899,9 @@ export function ActivityPerformanceGauge({
                     y2={tk.y2}
                     stroke={
                       isTickHot
-                        ? "#ffffff"
+                        ? colors[0]
                         : tk.active
-                          ? "rgba(255,255,255,0.68)"
+                          ? tint(colors[0], 0.68)
                           : "rgba(255,255,255,0.16)"
                     }
                     strokeWidth={isTickHot ? 2.4 : tk.major ? 1.6 : 1.1}
@@ -999,7 +1005,7 @@ export function ActivityPerformanceGauge({
             }
             className={`px-3 py-1 rounded-full text-[11px] font-medium border transition ${
               focusMetric === "regularity"
-                ? "bg-white text-zinc-950 border-white"
+                ? "bg-accent text-zinc-950 border-white"
                 : "bg-white/[0.06] hover:bg-white/[0.12] text-white/80 border-white/10"
             }`}
           >
@@ -1016,7 +1022,7 @@ export function ActivityPerformanceGauge({
             }
             className={`px-3 py-1 rounded-full text-[11px] font-medium border transition ${
               focusMetric === "volume"
-                ? "bg-white text-zinc-950 border-white"
+                ? "bg-accent text-zinc-950 border-white"
                 : "bg-white/[0.06] hover:bg-white/[0.12] text-white/80 border-white/10"
             }`}
           >
@@ -1230,7 +1236,7 @@ export function PerGameInteractiveChart({
                     y1="0"
                     x2="0"
                     y2="6"
-                    stroke="rgba(255,255,255,0.22)"
+                    stroke={tint(colors[0], 0.22)}
                     strokeWidth="2"
                   />
                 </pattern>
@@ -1975,7 +1981,7 @@ export function MonthlyWrappedCard({
               onClick={() => setMonthOffset(off)}
               className={`px-3 h-7 rounded-full text-[11px] font-medium transition ${
                 monthOffset === off
-                  ? "bg-white text-zinc-950 font-semibold"
+                  ? "bg-accent text-zinc-950 font-semibold"
                   : "text-white/65 hover:text-white"
               }`}
             >

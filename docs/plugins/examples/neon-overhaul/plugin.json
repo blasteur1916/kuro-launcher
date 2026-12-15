@@ -1,0 +1,11 @@
+{
+  "id": "neon-overhaul",
+  "name": "Neon",
+  "version": "1.0.0",
+  "author": "Kuro",
+  "description": "Example overhaul: neon colours and a vertical side navigation.",
+  "kind": "overhaul",
+  "main": "index.js",
+  "style": "style.css",
+  "api": 1
+}
