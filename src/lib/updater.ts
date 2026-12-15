@@ -1,13 +1,24 @@
 import { useSyncExternalStore } from "react";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { relaunch } from "@tauri-apps/plugin-process";
 
 /**
- * Signed in-app updates (tauri-plugin-updater). Releases publish a `latest.json`
- * manifest; the update is downloaded in the background, verified against the
- * public key in tauri.conf.json, then installed without any installer window
- * (Windows runs the NSIS setup in quiet mode) and Kuro restarts itself.
+ * Signed in-app updates (tauri-plugin-updater, driven from Rust in updates.rs so
+ * the channel can pick its endpoint). Stable follows published releases, dev
+ * follows every build of the dev branch. The update is downloaded in the
+ * background, verified against the public key in tauri.conf.json, then
+ * installed without any installer window (Windows runs the NSIS setup in quiet
+ * mode) and Kuro restarts itself.
  */
+
+/** What the backend found: the version offered and its release notes. */
+export interface Update {
+  version: string;
+  currentVersion: string;
+  body?: string | null;
+  channel: "stable" | "dev";
+}
 
 export type UpdatePhase =
   | "idle"
@@ -60,7 +71,7 @@ export function checkForUpdates(): Promise<Update | null> {
   checking ??= (async () => {
     setStatus({ phase: "checking", error: undefined });
     try {
-      const update = await check({ timeout: 15_000 });
+      const update = await invoke<Update | null>("check_update");
       pending = update;
       setStatus(
         update
@@ -86,16 +97,24 @@ export async function installPendingUpdate(): Promise<void> {
   let received = 0;
   try {
     setStatus({ phase: "downloading", progress: 0, error: undefined });
-    await pending.downloadAndInstall((ev) => {
-      if (ev.event === "Started") {
-        total = ev.data.contentLength ?? 0;
-      } else if (ev.event === "Progress") {
-        received += ev.data.chunkLength;
+    const stopProgress = await listen<{ received: number; total: number | null }>(
+      "kuro://update-progress",
+      (ev) => {
+        received = ev.payload.received;
+        total = ev.payload.total ?? 0;
         if (total > 0) setStatus({ progress: Math.min(1, received / total) });
-      } else if (ev.event === "Finished") {
-        setStatus({ phase: "installing", progress: 1 });
       }
+    );
+    const stopInstalling = await listen("kuro://update-installing", () => {
+      setStatus({ phase: "installing", progress: 1 });
     });
+    try {
+      await invoke("install_update");
+    } finally {
+      stopProgress();
+      stopInstalling();
+    }
+    pending = null;
     // Windows exits during the quiet install and the installer relaunches Kuro;
     // macOS and Linux (AppImage) swap the bundle in place and need a restart.
     await relaunch();

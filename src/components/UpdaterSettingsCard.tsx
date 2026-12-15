@@ -8,14 +8,19 @@ import {
   useUpdaterStatus,
 } from "../lib/updater";
 import { CorbelSwitch } from "./SettingsView";
+import type { UpdateChannel } from "../types";
 
 /** Settings → System: silent auto-update toggle, current version and manual check. */
 export function UpdaterSettingsCard({
   autoUpdate,
   onChange,
+  channel,
+  onChannelChange,
 }: {
   autoUpdate: boolean;
   onChange: (next: boolean) => Promise<void>;
+  channel: UpdateChannel;
+  onChannelChange: (next: UpdateChannel) => Promise<void>;
 }) {
   const { pick } = useI18n();
   const status = useUpdaterStatus();
@@ -50,6 +55,13 @@ export function UpdaterSettingsCard({
         return "";
     }
   })();
+
+  const handleChannel = async (next: UpdateChannel) => {
+    if (next === channel || busy) return;
+    await onChannelChange(next);
+    // Ask the new channel right away so the user sees what it offers.
+    await handleCheck();
+  };
 
   const handleCheck = async () => {
     try {
@@ -94,6 +106,46 @@ export function UpdaterSettingsCard({
           label={pick("Mise à jour automatique", "Automatic updates", "Actualizaciones automáticas", "Automatische Updates", "Automatyczne aktualizacje")}
           onChange={(next) => void onChange(next)}
         />
+      </div>
+
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <div className="text-sm font-semibold text-white">
+            {pick("Canal de mise à jour", "Update channel", "Canal de actualización", "Update-Kanal", "Kanał aktualizacji")}
+          </div>
+          <div className="text-xs text-white/50 mt-0.5 max-w-xl">
+            {channel === "dev"
+              ? pick(
+                  "Dev : chaque nouvelle version en cours de développement. Nouveautés en avance, mais des bugs sont possibles. Repasser en Stable revient à la dernière version publiée.",
+                  "Dev: every build in development. New features early, but expect bugs. Switching back to Stable returns to the latest published release.",
+                  "Dev: cada versión en desarrollo. Novedades antes, pero puede haber errores. Volver a Estable instala la última versión publicada.",
+                  "Dev: jeder Entwicklungs-Build. Neues früher, aber mit möglichen Fehlern. Zurück zu Stabil installiert die letzte veröffentlichte Version.",
+                  "Dev: każda wersja w trakcie prac. Nowości wcześniej, ale mogą być błędy. Powrót do Stabilnej instaluje ostatnią wydaną wersję."
+                )
+              : pick(
+                  "Stable : seulement les versions publiées et vérifiées.",
+                  "Stable: only published, reviewed releases.",
+                  "Estable: solo versiones publicadas y revisadas.",
+                  "Stabil: nur veröffentlichte, geprüfte Versionen.",
+                  "Stabilna: tylko wydane i sprawdzone wersje."
+                )}
+          </div>
+        </div>
+        <div className="inline-flex shrink-0 rounded-full bg-white/[0.06] p-1">
+          {(["stable", "dev"] as const).map((c) => (
+            <button
+              key={c}
+              type="button"
+              disabled={busy}
+              onClick={() => void handleChannel(c)}
+              className={`h-7 px-3 rounded-full text-xs font-semibold transition disabled:opacity-60 ${
+                channel === c ? "bg-accent text-zinc-950" : "text-white/70 hover:text-white"
+              }`}
+            >
+              {c === "stable" ? pick("Stable", "Stable", "Estable", "Stabil", "Stabilna") : "Dev"}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="border-t border-white/10 pt-4 flex flex-wrap items-center justify-between gap-4">

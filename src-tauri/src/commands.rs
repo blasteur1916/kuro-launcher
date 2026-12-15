@@ -1270,6 +1270,10 @@ pub fn update_preferences(
     settings.minimize_on_launch = preferences.minimize_on_launch;
     settings.process_poll_secs = preferences.process_poll_secs.clamp(2, 15);
     settings.auto_update = preferences.auto_update;
+    settings.update_channel = match preferences.update_channel.trim() {
+        "dev" => "dev".to_string(),
+        _ => "stable".to_string(),
+    };
     settings.language = match preferences.language.trim().to_ascii_lowercase().as_str() {
         "en" | "es" | "de" | "fr" | "pl" => preferences.language.trim().to_ascii_lowercase(),
         _ => "fr".to_string(),

@@ -1,3 +1,5 @@
+export type UpdateChannel = "stable" | "dev";
+
 export type AccentPalette = "mono" | "ocean" | "sage" | "amber";
 export type GlassIntensity = "subtle" | "normal" | "strong";
 export type HeroVignette = "light" | "normal" | "dark";
@@ -153,6 +155,7 @@ export interface LauncherPreferences {
   process_poll_secs: number;
   language?: AppLanguage;
   auto_update?: boolean;
+  update_channel?: UpdateChannel;
 }
 
 export interface AppSettings {
@@ -184,6 +187,7 @@ export interface AppSettings {
   process_poll_secs: number;
   language?: AppLanguage;
   auto_update?: boolean;
+  update_channel?: UpdateChannel;
   custom_heroes: Record<string, string>;
   custom_covers?: Record<string, string>;
   capture: CaptureSettings;

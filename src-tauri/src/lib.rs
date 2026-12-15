@@ -28,6 +28,7 @@ mod protect;
 mod storage;
 mod thumbs;
 mod tray;
+mod updates;
 mod user_plugins;
 mod native_plugins;
 mod wine_runners;
@@ -113,7 +114,10 @@ pub fn run() {
             watcher::start_background_watcher(handle);
             Ok(())
         })
+        .manage(updates::PendingUpdate::default())
         .invoke_handler(tauri::generate_handler![
+            updates::check_update,
+            updates::install_update,
             get_steam_path,
             get_epic_path,
             get_launcher_diagnostics,
