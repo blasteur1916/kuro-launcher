@@ -22,6 +22,7 @@ import { ImageLightbox, type LightboxImage } from "./components/ImageLightbox";
 import { BlogPage } from "./components/BlogPage";
 import { ArticlePage } from "./components/ArticlePage";
 import { FaqSection } from "./components/FaqSection";
+import { DownloadHelp } from "./components/DownloadHelp";
 
 type AppView =
   | { kind: "home" }
@@ -191,6 +192,8 @@ export default function App({ initialPath }: { initialPath?: string }) {
           onClose={() => setDownloadOpen(false)}
           palette={palette}
         />
+
+        <DownloadHelp palette={palette} />
 
         <ImageLightbox
           image={lightboxImage}
