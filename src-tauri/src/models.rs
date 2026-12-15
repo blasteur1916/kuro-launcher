@@ -9,6 +9,10 @@ fn default_language() -> String {
     String::new()
 }
 
+pub fn default_update_channel() -> String {
+    "stable".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -301,6 +305,9 @@ pub struct AppSettings {
     /// Download and install new releases silently in the background.
     #[serde(default = "default_true")]
     pub auto_update: bool,
+    /// "stable" (published releases) or "dev" (every build of the dev branch).
+    #[serde(default = "default_update_channel")]
+    pub update_channel: String,
     #[serde(default)]
     pub custom_heroes: HashMap<String, String>,
     /// Library cover chosen by the user, per game id (image path or URL).
@@ -383,6 +390,7 @@ impl Default for AppSettings {
             minimize_on_launch: false,
             process_poll_secs: default_poll_secs(),
             auto_update: true,
+            update_channel: default_update_channel(),
             custom_heroes: HashMap::new(),
             custom_covers: HashMap::new(),
             capture: CaptureSettings::default(),
@@ -423,6 +431,8 @@ pub struct PreferencesPayload {
     pub language: String,
     #[serde(default = "default_true")]
     pub auto_update: bool,
+    #[serde(default = "default_update_channel")]
+    pub update_channel: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

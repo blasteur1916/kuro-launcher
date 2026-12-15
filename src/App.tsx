@@ -92,6 +92,7 @@ export default function App() {
     minimize_on_launch: false,
     process_poll_secs: 3,
     auto_update: true,
+    update_channel: "stable",
     language: detectSystemLanguage(),
     custom_heroes: {},
     capture: {
@@ -689,6 +690,7 @@ export default function App() {
       process_poll_secs: patch.process_poll_secs ?? settings.process_poll_secs ?? 3,
       language: patch.language ?? settings.language ?? detectSystemLanguage(),
       auto_update: patch.auto_update ?? settings.auto_update ?? true,
+      update_channel: patch.update_channel ?? settings.update_channel ?? "stable",
     };
     // Show the change right away; the saved settings replace it when they arrive.
     setSettings((prev) => ({ ...prev, ...nextPrefs }));
@@ -1132,7 +1134,10 @@ export default function App() {
       current_version: update.currentVersion,
       latest_version: update.version,
       update_available: true,
-      release_url: `https://github.com/Kurolauncher/kuro-launcher/releases/tag/v${update.version}`,
+      release_url:
+        update.channel === "dev"
+          ? "https://github.com/Kurolauncher/kuro-launcher/releases/tag/dev-latest"
+          : `https://github.com/Kurolauncher/kuro-launcher/releases/tag/v${update.version}`,
       download_url: null,
       asset_name: null,
       notes: update.body ?? "",
