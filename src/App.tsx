@@ -54,6 +54,15 @@ const ACCENT_RGB: Record<string, string> = {
   amber: "246 201 108",
 };
 
+/** "r g b" for the --accent variable: a preset, or a custom "#rrggbb" color. */
+const accentRgb = (palette: string): string => {
+  if (/^#[0-9a-f]{6}$/i.test(palette)) {
+    const n = parseInt(palette.slice(1), 16);
+    return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
+  }
+  return ACCENT_RGB[palette] ?? ACCENT_RGB.mono;
+};
+
 // Settings (charts, plugins…) and Captures (video editor) are most of the UI
 // code: split out so startup only parses the home screen, then preloaded once idle.
 const EMPTY_IMAGES: Record<string, string> = {};
@@ -367,7 +376,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.style.setProperty(
       "--accent",
-      ACCENT_RGB[settings.accent_palette ?? "mono"] ?? ACCENT_RGB.mono
+      accentRgb(settings.accent_palette ?? "mono")
     );
   }, [settings.accent_palette]);
 
