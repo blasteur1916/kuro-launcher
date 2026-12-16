@@ -1290,10 +1290,13 @@ pub fn update_preferences(
     settings.close_to_tray = preferences.close_to_tray;
     settings.process_poll_secs = preferences.process_poll_secs.clamp(2, 15);
     settings.auto_update = preferences.auto_update;
-    settings.update_channel = match preferences.update_channel.trim() {
-        "dev" => "dev".to_string(),
-        _ => "stable".to_string(),
-    };
+    // Empty or unknown: keep the current channel (saving another setting
+    // must never switch it).
+    match preferences.update_channel.trim() {
+        "dev" => settings.update_channel = "dev".to_string(),
+        "stable" => settings.update_channel = "stable".to_string(),
+        _ => {}
+    }
     settings.language = match preferences.language.trim().to_ascii_lowercase().as_str() {
         "en" | "es" | "de" | "fr" | "pl" => preferences.language.trim().to_ascii_lowercase(),
         _ => "fr".to_string(),

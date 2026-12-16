@@ -30,6 +30,8 @@ pub struct UpdateInfo {
     pub current_version: String,
     pub body: Option<String>,
     pub channel: String,
+    /// Stable offered to a dev build: never installed without the user's click.
+    pub downgrade: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -68,11 +70,13 @@ pub async fn check_update(
         .map_err(|e| e.to_string())?;
 
     let update = updater.check().await.map_err(|e| e.to_string())?;
+    let on_dev_build = !app.package_info().version.pre.is_empty();
     let info = update.as_ref().map(|u| UpdateInfo {
         version: u.version.clone(),
         current_version: u.current_version.clone(),
         body: u.body.clone(),
         channel: channel.clone(),
+        downgrade: !dev && on_dev_build,
     });
     *pending.0.lock().map_err(|e| e.to_string())? = update;
     Ok(info)

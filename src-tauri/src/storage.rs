@@ -41,7 +41,18 @@ fn read_from_disk(app: &AppHandle) -> AppSettings {
 
 pub fn load_settings(app: &AppHandle) -> AppSettings {
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    cache.get_or_insert_with(|| read_from_disk(app)).clone()
+    cache
+        .get_or_insert_with(|| {
+            let mut settings = read_from_disk(app);
+            if settings.update_channel.is_empty() {
+                // A dev build installed by hand must not "update" itself back to
+                // the latest release before the user ever opened the setting.
+                let dev_build = !app.package_info().version.pre.is_empty();
+                settings.update_channel = if dev_build { "dev" } else { "stable" }.to_string();
+            }
+            settings
+        })
+        .clone()
 }
 
 pub fn save_settings_to_disk(app: &AppHandle, settings: &AppSettings) -> Result<(), String> {
