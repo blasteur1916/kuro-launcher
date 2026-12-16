@@ -20,7 +20,7 @@ import type { CaptureItem, ReplayStatus } from "../types";
 import { dlog } from "../lib/debug";
 import { OVERLAY_FADE } from "../lib/overlayMotion";
 import { usePlatformInfo } from "../lib/platformInfo";
-import { formatSize, resolveImageSrc } from "../lib/tauri";
+import { api, formatSize, resolveImageSrc } from "../lib/tauri";
 import { useI18n } from "../lib/i18n";
 import { ClipIcon } from "./BrandLogo";
 import { CustomVideoPlayer } from "./CustomVideoPlayer";
@@ -84,8 +84,16 @@ function friendlyEncoder(raw: string): { name: string; direct: boolean } {
 // Thumbnails that already loaded once this session: skip the fade so reopening the view doesn't flash
 const loadedThumbs = new Set<string>();
 
-function Thumb({ src, kind, id }: { src: string; kind: "clip" | "screenshot"; id: string }) {
+// WebKitGTK runs every <video> in its own GStreamer pipeline; a grid of them can
+// kill the web process and blank the UI, so Linux never falls back to <video>.
+const IS_LINUX = typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+
+function Thumb({ src, path, kind, id }: { src: string; path: string; kind: "clip" | "screenshot"; id: string }) {
   const [ready, setReady] = useState(() => loadedThumbs.has(src));
+  // Clips: a cached JPEG still from the backend. "failed": no still could be made.
+  const [still, setStill] = useState<string | "failed" | null>(null);
+  const [visible, setVisible] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   const startedAt = useRef(performance.now());
   const done = () => {
     if (!loadedThumbs.has(src)) {
@@ -96,21 +104,72 @@ function Thumb({ src, kind, id }: { src: string; kind: "clip" | "screenshot"; id
     loadedThumbs.add(src);
     setReady(true);
   };
+
+  // Only ask for stills of clips that are on (or near) the screen.
+  useEffect(() => {
+    if (kind !== "clip" || visible) return;
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "300px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [kind, visible]);
+
+  useEffect(() => {
+    if (kind !== "clip" || !visible) return;
+    let alive = true;
+    api
+      .clipThumbnail(path)
+      .then((p) => alive && setStill(resolveImageSrc(p)))
+      .catch((err) => {
+        dlog("captures", `clip still FAILED ${id}`, { err: String(err) });
+        if (alive) setStill("failed");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [kind, visible, path, id]);
+
   const cls = `w-full h-full object-cover transition-[opacity,transform] duration-300 group-hover:scale-[1.04] ${
     ready ? "opacity-100" : "opacity-0"
   }`;
-  return kind === "screenshot" ? (
-    <img src={src} alt={id} loading="lazy" decoding="async" onLoad={done} onError={() => dlog("captures", `thumb FAILED ${id}`, { src })} className={cls} />
-  ) : (
-    <video
-      // #t=0.1 makes the engine decode and paint a real frame instead of a black box
-      src={`${src}#t=0.1`}
-      preload="metadata"
-      muted
-      onLoadedData={done}
-      onError={() => dlog("captures", `thumb FAILED ${id}`, { src })}
-      className={cls}
-    />
+  if (kind === "screenshot") {
+    return (
+      <img src={src} alt={id} loading="lazy" decoding="async" onLoad={done} onError={() => dlog("captures", `thumb FAILED ${id}`, { src })} className={cls} />
+    );
+  }
+  if (still && still !== "failed") {
+    return <img src={still} alt={id} decoding="async" onLoad={done} className={cls} />;
+  }
+  if (still === "failed" && !IS_LINUX) {
+    return (
+      <video
+        // #t=0.1 makes the engine decode and paint a real frame instead of a black box
+        src={`${src}#t=0.1`}
+        preload="metadata"
+        muted
+        onLoadedData={done}
+        onError={() => dlog("captures", `thumb FAILED ${id}`, { src })}
+        className={cls}
+      />
+    );
+  }
+  // Loading, or no still on Linux: a neutral tile instead of a <video>.
+  return (
+    <div ref={box} className="w-full h-full flex items-center justify-center bg-white/[0.04]">
+      <ClipIcon className="w-7 h-7 text-white/25" />
+    </div>
   );
 }
 
@@ -705,7 +764,7 @@ function CaptureCard({
   return (
     <div onClick={onOpen} className="group cursor-pointer flex flex-col">
       <div className="relative aspect-video rounded-2xl overflow-hidden bg-zinc-900 ring-1 ring-white/[0.06] group-hover:ring-white/20 transition">
-        <Thumb src={resolveImageSrc(item.path)} kind={isShot ? "screenshot" : "clip"} id={item.filename} />
+        <Thumb src={resolveImageSrc(item.path)} path={item.path} kind={isShot ? "screenshot" : "clip"} id={item.filename} />
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20 opacity-70 group-hover:opacity-100 transition-opacity" />
 
         {/* Type badge */}

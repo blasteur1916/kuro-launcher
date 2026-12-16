@@ -196,6 +196,8 @@ export const api = {
   getPlatformInfo: () => invoke<PlatformInfo>("get_platform_info"),
   /** Resolves true when Kuro must restart to pick up the new ffmpeg. */
   installFfmpeg: () => invoke<boolean>("install_ffmpeg"),
+  /** Cached JPEG still of a clip (path on disk), made with ffmpeg. */
+  clipThumbnail: (path: string) => invoke<string>("clip_thumbnail", { path }),
   getSteamPath: () => invoke<string | null>("get_steam_path"),
   getEpicPath: () => invoke<string | null>("get_epic_path"),
   getLauncherDiagnostics: () =>

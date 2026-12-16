@@ -143,6 +143,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             updates::check_update,
             updates::install_update,
+            thumbs::clip_thumbnail,
             get_steam_path,
             get_epic_path,
             get_launcher_diagnostics,

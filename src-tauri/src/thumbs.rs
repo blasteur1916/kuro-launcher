@@ -223,6 +223,65 @@ pub fn cached_or_queue(app: &AppHandle, path: &str, width: u32) -> String {
     path.to_string()
 }
 
+/// Width of the still frame shown for a clip in the Clips grid.
+pub const CLIP_WIDTH: u32 = 480;
+
+/// One ffmpeg at a time: opening the Clips view must not start one per clip.
+static CLIP_THUMB_LOCK: Mutex<()> = Mutex::new(());
+
+/// A JPEG still of a clip, extracted once with ffmpeg and cached.
+///
+/// The grid used a muted `<video>` per clip as its thumbnail. On Linux every one
+/// of them starts a GStreamer pipeline inside WebKitGTK's web process, and with
+/// a screen of clips (or a codec its decoder chokes on) that process dies,
+/// which blanks the whole UI while the window stays open. An `<img>` avoids it.
+#[tauri::command]
+pub async fn clip_thumbnail(app: AppHandle, path: String) -> Result<String, String> {
+    let src = PathBuf::from(&path);
+    let captures = crate::capture::captures_dir(&app)?;
+    let src_canon = fs::canonicalize(&src).map_err(|e| e.to_string())?;
+    let captures_canon = fs::canonicalize(&captures).map_err(|e| e.to_string())?;
+    if !src_canon.starts_with(&captures_canon) {
+        return Err("not a capture".into());
+    }
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("clip-thumbs");
+    tauri::async_runtime::spawn_blocking(move || {
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let out = thumb_path(&dir, &src_canon, CLIP_WIDTH)
+            .ok_or_else(|| "unreadable clip".to_string())?
+            .with_extension("jpg");
+        if out.exists() {
+            return Ok(out.to_string_lossy().into_owned());
+        }
+        let _one_at_a_time = CLIP_THUMB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if out.exists() {
+            return Ok(out.to_string_lossy().into_owned());
+        }
+        let tmp = out.with_extension("tmp.jpg");
+        let mut cmd = std::process::Command::new("ffmpeg");
+        cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-ss", "0.5", "-i"])
+            .arg(&src_canon)
+            .args(["-frames:v", "1", "-vf", &format!("scale={CLIP_WIDTH}:-2"), "-q:v", "4"])
+            .arg(&tmp)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        crate::platform::no_window(&mut cmd);
+        let ok = cmd.status().map(|s| s.success()).unwrap_or(false);
+        if !ok || !tmp.exists() {
+            let _ = fs::remove_file(&tmp);
+            return Err("ffmpeg could not read the clip".into());
+        }
+        fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+        Ok(out.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
