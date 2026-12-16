@@ -18,6 +18,8 @@ export interface Update {
   currentVersion: string;
   body?: string | null;
   channel: "stable" | "dev";
+  /** Back to Stable from a dev build: wait for the user's click. */
+  downgrade: boolean;
 }
 
 export type UpdatePhase =

@@ -9,8 +9,10 @@ fn default_language() -> String {
     String::new()
 }
 
+/// Empty means "never chosen": storage::load_settings then follows the
+/// installed build (a dev build stays on Dev, a release on Stable).
 pub fn default_update_channel() -> String {
-    "stable".to_string()
+    String::new()
 }
 
 fn default_min_round_kills() -> u32 {
