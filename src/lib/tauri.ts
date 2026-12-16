@@ -53,6 +53,79 @@ export interface LauncherDiagnostics {
   };
 }
 
+/** One store's price for a catalog game. price < 0: unknown (open the store). */
+export interface CatalogOffer {
+  store: string;
+  price: number;
+  regular: number;
+  discount: number;
+  currency: string;
+  url: string;
+}
+
+/** A game from the store catalog (any store, owned or not). */
+export interface CatalogItem {
+  id: string;
+  title: string;
+  steam_appid: string | null;
+  image: string;
+  offers: CatalogOffer[];
+  /** "riot", "battlenet", "hoyo", "recomp"; empty for PC stores. */
+  source: string;
+  subtitle: string;
+  note: string;
+}
+
+export interface CatalogHome {
+  free: CatalogItem[];
+  deals: CatalogItem[];
+  top_sellers: CatalogItem[];
+  new_releases: CatalogItem[];
+  specials: CatalogItem[];
+  launchers: CatalogItem[];
+}
+
+/** A download or update in progress in a store. */
+export interface DownloadItem {
+  id: string;
+  appid: string;
+  name: string;
+  source: string;
+  state: "downloading" | "paused" | "queued" | "installing" | "verifying" | "error";
+  is_update: boolean;
+  bytes_done: number;
+  bytes_total: number;
+  error_code: number | null;
+}
+
+/** A Steam library folder and the free space on its drive. */
+export interface SteamLibrary {
+  path: string;
+  free_bytes: number;
+  total_bytes: number;
+}
+
+/** GPU, driver and DLSS 5 availability. */
+export interface GpuDlssStatus {
+  gpu: string | null;
+  driver: string | null;
+  rtx_series: number | null;
+  dlss5_official: boolean;
+  driver_too_old: boolean;
+}
+
+/** DLSS in one game. */
+export interface GameDlssInfo {
+  has_dlss: boolean;
+  dlss_version: string | null;
+  has_frame_gen: boolean;
+  has_ray_reconstruction: boolean;
+  ships_dlss5: boolean;
+  anti_cheat: string | null;
+  dlss5_installed: boolean;
+  target_dir: string | null;
+}
+
 /** Installed version info for the details page. */
 export interface GameInstallInfo {
   build_id: string | null;
@@ -172,6 +245,24 @@ export const api = {
   getGameInstallInfo: (gameId: string) => invoke<GameInstallInfo>("get_game_install_info", { gameId }),
   getProtonDbSummary: (appid: string) => invoke<ProtonDbSummary | null>("get_protondb_summary", { appid }),
   openLink: (url: string) => invoke<void>("open_link", { url }),
+  getCatalogHome: () => invoke<CatalogHome>("get_catalog_home"),
+  browseCatalog: (filter: string, tag: number | null, page: number) =>
+    invoke<CatalogItem[]>("browse_catalog", { filter, tag, page }),
+  searchCatalog: (query: string) => invoke<CatalogItem[]>("search_catalog", { query }),
+  openStoreUri: (uri: string) => invoke<void>("open_store_uri", { uri }),
+  getGpuDlssStatus: () => invoke<GpuDlssStatus>("get_gpu_dlss_status"),
+  getDownloads: () => invoke<DownloadItem[]>("get_downloads"),
+  openStoreDownloads: (source: string) => invoke<void>("open_store_downloads", { source }),
+  getSteamLibraries: () => invoke<SteamLibrary[]>("get_steam_libraries"),
+  startSteamDownload: (appid: string, name: string, library: string) =>
+    invoke<void>("start_steam_download", { appid, name, library }),
+  resumeSteamDownload: (appid: string) => invoke<void>("resume_steam_download", { appid }),
+  getGameDlssInfo: (gameId: string) => invoke<GameDlssInfo>("get_game_dlss_info", { gameId }),
+  installDlss5: (gameId: string, reshade: string, addon: string, library: string) =>
+    invoke<string | null>("install_dlss5", { gameId, reshade, addon, library }),
+  uninstallDlss5: (gameId: string) => invoke<void>("uninstall_dlss5", { gameId }),
+  setHomeVisibility: (gameId: string, visible: boolean) =>
+    invoke<AppSettings>("set_home_visibility", { gameId, visible }),
   setCustomCover: (gameId: string, coverUrl: string) =>
     invoke<AppSettings>("set_custom_cover", { gameId, coverUrl }),
   getSteamAccounts: () => invoke<SteamAccount[]>("get_steam_accounts"),

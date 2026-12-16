@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccentPalette, Game } from "../types";
+import { paletteSteps } from "../lib/palette";
 import { formatMinutesShort } from "../lib/tauri";
 import { useI18n } from "../lib/i18n";
 
@@ -18,17 +19,6 @@ const WEEKDAYS_BY_LANG = {
   pl: ["Nd", "Pn", "Wt", "Śr", "Cz", "Pt", "So"],
 };
 
-const PALETTE_STEPS: Record<AccentPalette, [string, string, string, string]> = {
-  mono: [
-    "rgba(255,255,255,0.16)",
-    "rgba(255,255,255,0.34)",
-    "rgba(255,255,255,0.62)",
-    "rgba(255,255,255,0.92)",
-  ],
-  ocean: ["#1d4e73", "#2b73a8", "#56a3d9", "#9cd3f8"],
-  sage: ["#1f4b38", "#2f6b4f", "#56a07b", "#96dbb6"],
-  amber: ["#664410", "#9c6818", "#d69429", "#f6c96c"],
-};
 
 function toUtcYmd(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
@@ -227,7 +217,7 @@ export function ActivityHeatmap({
     return marks;
   }, [weeks, gapped, monthFmt]);
 
-  const colors = PALETTE_STEPS[palette];
+  const colors = paletteSteps(palette);
   const colorForStep = (step: number) =>
     step === 0 ? "rgba(255,255,255,0.06)" : colors[step - 1];
 

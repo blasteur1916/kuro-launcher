@@ -75,6 +75,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "nav:library", t(["Bibliothèque", "Library", "Biblioteca", "Bibliothek", "Biblioteka"]), true, None::<&str>)?,
             &MenuItem::with_id(app, "nav:captures", t(["Clips et captures", "Clips & captures", "Clips y capturas", "Clips & Aufnahmen", "Klipy i zrzuty"]), true, None::<&str>)?,
+            &MenuItem::with_id(app, "nav:downloads", t(["Téléchargements", "Downloads", "Descargas", "Downloads", "Pobrane"]), true, None::<&str>)?,
             &MenuItem::with_id(app, "nav:settings", t(["Paramètres", "Settings", "Ajustes", "Einstellungen", "Ustawienia"]), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &CheckMenuItem::with_id(app, "clips", t(["Clips activés", "Clipping enabled", "Clips activados", "Clips aktiviert", "Klipy włączone"]), true, clips_on, None::<&str>)?,
@@ -140,7 +141,7 @@ fn handle_menu(app: &AppHandle, id: &str) {
     }
 }
 
-fn show_main(app: &AppHandle) {
+pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();

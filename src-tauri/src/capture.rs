@@ -139,9 +139,33 @@ pub fn record_engine_event(event: String) {
     guard.last_event = Some(event);
 }
 
+/// Renames an auto-clip (its label), e.g. a "Double Kill" that Riot's match
+/// record shows was a 3K.
+pub fn set_clip_label(app: &AppHandle, path: &str, label: &str) {
+    let (Ok(dir), Some(name)) = (captures_dir(app), Path::new(path).file_name().map(|n| n.to_string_lossy().to_string())) else {
+        return;
+    };
+    let mut map = load_meta_map(&dir);
+    if let Some(mut entry) = map.remove(&name) {
+        entry.trigger_label = Some(label.to_string());
+        save_meta_entry(&dir, &name, entry);
+    }
+}
+
+/// A yellow marker at the exact moment of a game event (each kill of a
+/// streak), shown on the timeline of every clip covering it. No notification.
+pub fn add_event_marker(app: &AppHandle, label: &str, at: SystemTime) {
+    let keep_window = Duration::from_secs(buffer_secs(load_settings(app).capture.replay_duration) as u64 + 20);
+    let mut guard = state_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    guard.bookmarks.push(PendingBookmark { recorded_at: at, label: label.to_string(), kind: "autoclip".to_string() });
+    guard
+        .bookmarks
+        .retain(|b| b.recorded_at.elapsed().map(|d| d <= keep_window).unwrap_or(true));
+}
+
 pub fn add_timeline_bookmark(app: &AppHandle, label: Option<String>, kind: &str) {
     let now = SystemTime::now();
-    let keep_window = Duration::from_secs(load_settings(app).capture.replay_duration as u64 + 20);
+    let keep_window = Duration::from_secs(buffer_secs(load_settings(app).capture.replay_duration) as u64 + 20);
     let final_label = label
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -321,6 +345,7 @@ fn default_sink_monitor() -> Option<String> {
 }
 
 /// ffmpeg input args for the desktop video source.
+#[cfg(not(target_os = "windows"))]
 fn video_input_args(fps: &str, draw_mouse: &str) -> Vec<String> {
     #[cfg(target_os = "linux")]
     {
@@ -839,6 +864,7 @@ fn build_video_pipelines(
     mic_audio: Option<&str>,
     mic_ns: bool,
 ) -> Vec<PipelineSpec> {
+    #[cfg(not(target_os = "windows"))]
     let fps_str = fps.to_string();
     let encoders = encoder_candidates_for_codec(codec, cq);
     let mut out = Vec::new();
@@ -876,14 +902,31 @@ fn build_video_pipelines(
 
             // 2) DDA with a CPU round-trip, for downscaling or encoders refusing GPU frames.
             for (enc_label, family, enc_args) in &encoders {
+                if *family == "x264" {
+                    continue;
+                }
                 let pix = if *family == "qsv" { "nv12" } else { "yuv420p" };
                 let scale = scale_opt.map(|sc| format!("{sc},")).unwrap_or_default();
                 let chain = format!("{dda},hwdownload,format=bgra,{scale}format={pix}");
                 push_dda(format!("DDA+{enc_label}"), chain, enc_args);
             }
+
+            // 3) No hardware encoder: software x264 at full resolution and 60 fps
+            //    takes the CPU a game needs. Kept light instead: 30 fps, at most
+            //    720p, 2 threads.
+            if let Some((_, _, x264)) = encoders.iter().find(|e| e.1 == "x264") {
+                let chain = format!(
+                    "ddagrab=framerate=30:draw_mouse={draw_mouse},hwdownload,format=bgra,scale=-2:'min(720,ih)',format=yuv420p"
+                );
+                let mut args = x264.clone();
+                args.extend(["-threads".into(), "2".into()]);
+                push_dda("DDA+x264 light".to_string(), chain, &args);
+            }
         }
 
-        // 3) gdigrab (Windows) / x11grab (Linux).
+        // 4) x11grab (Linux) / gdigrab elsewhere. Never on Windows: GDI copies
+        //    every frame through the CPU and halves a game's frame rate.
+        #[cfg(not(target_os = "windows"))]
         for (enc_label, family, enc_args) in &encoders {
             let mut args = Vec::new();
             let mut upload = "";
@@ -971,7 +1014,9 @@ pub fn start_replay_buffer(app: &AppHandle) -> Result<ReplayStatus, String> {
     let draw_mouse = if cap_cfg.include_cursor { "1" } else { "0" };
     let cq = quality_cq(&cap_cfg.quality);
 
-    let segments = (cap_cfg.replay_duration / SEGMENT_SECS).max(4);
+    // The buffer keeps at least BUFFER_MIN_SECS: a kill streak (an ACE) can
+    // last longer than the clip length the user picked.
+    let segments = (buffer_secs(cap_cfg.replay_duration) / SEGMENT_SECS).max(4);
     let wrap_count = (segments + 3).to_string();
 
     let scale_opt = match cap_cfg.resolution.as_str() {
@@ -1031,10 +1076,8 @@ pub fn start_replay_buffer(app: &AppHandle) -> Result<ReplayStatus, String> {
             "1",
             &seg_pattern,
         ]);
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .no_window();
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        crate::platform::below_normal_priority(&mut cmd);
 
         let Ok(mut child) = cmd.spawn() else {
             continue;
@@ -1208,6 +1251,7 @@ pub fn save_replay_clip_with_meta(
     game_name: Option<String>,
     auto_captured: bool,
     trigger_label: Option<String>,
+    from: Option<SystemTime>,
     until: Option<SystemTime>,
 ) -> Result<CaptureItem, String> {
     if !load_settings(app).capture.clips_enabled {
@@ -1220,7 +1264,7 @@ pub fn save_replay_clip_with_meta(
 
     let _lock = export_lock().lock().unwrap_or_else(|e| e.into_inner());
     let cap_cfg = load_settings(app).capture;
-    let keep_segments = ((cap_cfg.replay_duration / SEGMENT_SECS).max(4)) as usize;
+    let mut keep_segments = ((cap_cfg.replay_duration / SEGMENT_SECS).max(4)) as usize;
 
     let buf_dir = buffer_dir(app)?;
     let out_dir = captures_dir(app)?;
@@ -1249,6 +1293,12 @@ pub fn save_replay_clip_with_meta(
         if segments.iter().any(|(t, _)| *t <= limit) {
             segments.retain(|(t, _)| *t <= limit);
         }
+    }
+
+    // A clip of an action that started earlier (a kill streak): from its start,
+    // even past the usual clip length. A segment's mtime is the end of its footage.
+    if let Some(start) = from {
+        keep_segments = keep_segments.max(segments.iter().filter(|(t, _)| *t > start).count());
     }
 
     if segments.is_empty() {
@@ -1369,7 +1419,8 @@ pub fn save_replay_clip_with_meta(
                     .collect()
             };
 
-            if auto_captured {
+            // One marker per kill already placed (add_event_marker): no extra one at the end.
+            if auto_captured && !markers.iter().any(|m| m.kind == "autoclip") {
                 let lbl = trigger_label.clone().unwrap_or_else(|| "Action".to_string());
                 markers.push(ClipMarker {
                     time_sec: (clip_span_secs - 2.5).max(1.0),
@@ -1462,7 +1513,24 @@ pub fn apply_clips_enabled(app: &AppHandle, settings: &CaptureSettings) {
 }
 
 pub fn save_replay_clip(app: &AppHandle) -> Result<CaptureItem, String> {
-    save_replay_clip_with_meta(app, None, false, None, None)
+    save_replay_clip_with_meta(app, None, false, None, None, None)
+}
+
+/// Seconds of footage the replay buffer holds.
+pub const BUFFER_MIN_SECS: u32 = 90;
+
+/// Longer buffer asked by a game integration (Fortnite: the whole match,
+/// clipped from its replay file once it ends). 0 = none.
+static BUFFER_OVERRIDE_SECS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_buffer_override(secs: u32) {
+    BUFFER_OVERRIDE_SECS.store(secs, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn buffer_secs(replay_duration: u32) -> u32 {
+    replay_duration
+        .max(BUFFER_MIN_SECS)
+        .max(BUFFER_OVERRIDE_SECS.load(std::sync::atomic::Ordering::SeqCst))
 }
 
 pub fn trim_clip(
@@ -2714,12 +2782,15 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut) {
         let sound = load_settings(&app_handle).capture.sound_feedback;
         if is_bookmark {
             add_timeline_bookmark(&app_handle, Some(crate::tr!("Marqueur F10", "F10 bookmark")), "bookmark");
+            if sound {
+                crate::overlay::play_chime("screenshot");
+            }
             let _ = app_handle.emit(
                 "capture-notice",
                 CaptureNoticePayload {
                     message: crate::tr!("Marqueur posé sur le replay", "Bookmark placed on the replay"),
                     kind: "screenshot".to_string(),
-                    play_sound: sound,
+                    play_sound: false,
                 },
             );
         } else if is_clip {
@@ -2753,7 +2824,10 @@ pub fn screenshot_with_feedback(app: &AppHandle) {
 fn notify_capture_result(app: &AppHandle, result: Result<CaptureItem, String>, kind: &str, message: String) {
     match result {
         Ok(item) => {
-            let sound = load_settings(app).capture.sound_feedback;
+            // Native chime: heard in-game, even in exclusive fullscreen.
+            if load_settings(app).capture.sound_feedback {
+                crate::overlay::play_chime(kind);
+            }
             overlay::show_overlay_notification(
                 app,
                 kind,
@@ -2768,7 +2842,7 @@ fn notify_capture_result(app: &AppHandle, result: Result<CaptureItem, String>, k
                 CaptureNoticePayload {
                     message,
                     kind: kind.to_string(),
-                    play_sound: sound,
+                    play_sound: false,
                 },
             );
         }

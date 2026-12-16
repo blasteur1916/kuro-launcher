@@ -2,17 +2,22 @@ mod bench;
 mod capture;
 mod an_anime;
 mod cartridges;
+mod catalog;
 mod commands;
 mod diagnostics;
 mod discord_rpc;
+mod dlss;
+mod downloads;
 mod epic_local;
 mod game_scan;
+mod fortnite;
 mod gamepad;
 #[macro_use]
 mod i18n;
 #[cfg(target_os = "linux")]
 mod heroic_local;
 mod launchers_local;
+mod minecraft;
 mod models;
 mod ocr;
 mod optimizer;
@@ -23,6 +28,7 @@ mod proc_scan;
 mod steam_api;
 mod steam_local;
 mod steam_stats;
+mod screen_probe;
 mod steam_accounts;
 mod protect;
 mod storage;
@@ -34,6 +40,7 @@ mod native_plugins;
 mod wine_runners;
 mod valorant;
 mod vdf;
+mod voice;
 mod watcher;
 
 use commands::{
@@ -57,6 +64,9 @@ use tauri_plugin_global_shortcut::ShortcutState;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // One Kuro at a time: two would record into the same replay buffer
+        // (mixed-up clips, auto-clips counted twice, twice the FPS cost).
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -111,10 +121,25 @@ pub fn run() {
             }
             let rt_app = handle.clone();
             optimizer::start_realtime_boost_daemon(rt_app);
-            watcher::start_background_watcher(handle);
+            watcher::start_background_watcher(handle.clone());
+            voice::apply(&handle, settings.capture.voice_commands);
+            {
+                let h = handle.clone();
+                std::thread::spawn(move || watcher::ensure_cs2_gsi(&h));
+            }
             Ok(())
         })
         .manage(updates::PendingUpdate::default())
+        .on_window_event(|window, event| {
+            use tauri::Manager;
+            // Closing the window hides it: Kuro keeps running in the tray.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && storage::load_settings(window.app_handle()).close_to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             updates::check_update,
             updates::install_update,
@@ -207,6 +232,20 @@ pub fn run() {
             commands::set_custom_cover,
             commands::steamgriddb_get,
             tray::set_tray_recent,
+            commands::set_home_visibility,
+            commands::get_gpu_dlss_status,
+            commands::get_downloads,
+            commands::get_catalog_home,
+            commands::browse_catalog,
+            commands::search_catalog,
+            commands::open_store_uri,
+            commands::get_steam_libraries,
+            commands::start_steam_download,
+            commands::resume_steam_download,
+            commands::open_store_downloads,
+            commands::get_game_dlss_info,
+            commands::install_dlss5,
+            commands::uninstall_dlss5,
             commands::get_game_install_info,
             commands::get_protondb_summary,
             commands::open_link,

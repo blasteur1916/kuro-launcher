@@ -13,6 +13,10 @@ pub fn default_update_channel() -> String {
     "stable".to_string()
 }
 
+fn default_min_round_kills() -> u32 {
+    2
+}
+
 fn default_true() -> bool {
     true
 }
@@ -167,6 +171,21 @@ pub struct CaptureSettings {
     pub auto_clip_cooldown_secs: u32,
     #[serde(default = "default_true")]
     pub sound_feedback: bool,
+    /// "Kuro, clip" / "Kuro, lance Overwatch": offline voice commands (Windows speech).
+    #[serde(default)]
+    pub voice_commands: bool,
+    /// Fortnite: clips cut from the match replay once it ends (multi-kills, long shots).
+    #[serde(default = "default_true")]
+    pub auto_clip_fortnite: bool,
+    /// Also clip single eliminations / kills (Medal skips them by default).
+    #[serde(default)]
+    pub auto_clip_single_kills: bool,
+    /// VALORANT: kills in one round needed for a clip (2 = Double Kill, 3 = 3K like Medal).
+    #[serde(default = "default_min_round_kills")]
+    pub valorant_min_kills: u32,
+    /// One-time switch to CS2 auto-clips on by default (set once applied).
+    #[serde(default)]
+    pub cs2_auto_enabled_once: bool,
     #[serde(default)]
     pub custom_captures_dir: String,
     #[serde(default = "default_audio_device")]
@@ -202,12 +221,17 @@ impl Default for CaptureSettings {
             auto_start_replay: false,
             auto_record_on_game: true,
             auto_clip_achievements: true,
-            auto_clip_cs2_gsi: false,
+            auto_clip_cs2_gsi: true,
             auto_clip_dota2_gsi: false,
             auto_clip_ocr: true,
             auto_clip_lol_api: true,
             auto_clip_cooldown_secs: default_cooldown_secs(),
             sound_feedback: true,
+            voice_commands: false,
+            auto_clip_fortnite: true,
+            auto_clip_single_kills: false,
+            valorant_min_kills: default_min_round_kills(),
+            cs2_auto_enabled_once: true,
             custom_captures_dir: String::new(),
             audio_device: default_audio_device(),
             mic_device: default_mic_device(),
@@ -300,6 +324,9 @@ pub struct AppSettings {
     pub hover_select: bool,
     #[serde(default)]
     pub minimize_on_launch: bool,
+    /// Closing the window keeps Kuro running in the system tray.
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
     #[serde(default = "default_poll_secs")]
     pub process_poll_secs: u32,
     /// Download and install new releases silently in the background.
@@ -313,6 +340,12 @@ pub struct AppSettings {
     /// Library cover chosen by the user, per game id (image path or URL).
     #[serde(default)]
     pub custom_covers: HashMap<String, String>,
+    /// Games kept off the home screen (game ids).
+    #[serde(default)]
+    pub home_hidden: Vec<String>,
+    /// Tools hidden from home by default that the user brought back.
+    #[serde(default)]
+    pub home_shown: Vec<String>,
     #[serde(default)]
     pub capture: CaptureSettings,
     #[serde(default)]
@@ -388,11 +421,14 @@ impl Default for AppSettings {
             hide_unplayed_quick: false,
             hover_select: false,
             minimize_on_launch: false,
+            close_to_tray: true,
             process_poll_secs: default_poll_secs(),
             auto_update: true,
             update_channel: default_update_channel(),
             custom_heroes: HashMap::new(),
             custom_covers: HashMap::new(),
+            home_hidden: Vec::new(),
+            home_shown: Vec::new(),
             capture: CaptureSettings::default(),
             boost: BoostSettings::default(),
             game_boost_profiles: HashMap::new(),
@@ -426,6 +462,8 @@ pub struct PreferencesPayload {
     #[serde(default)]
     pub hover_select: bool,
     pub minimize_on_launch: bool,
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
     pub process_poll_secs: u32,
     #[serde(default = "default_language")]
     pub language: String,

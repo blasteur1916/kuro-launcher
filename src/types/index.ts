@@ -1,6 +1,7 @@
 export type UpdateChannel = "stable" | "dev";
 
-export type AccentPalette = "mono" | "ocean" | "sage" | "amber";
+/** A preset palette or any "#rrggbb" color chosen in Settings → Appearance. */
+export type AccentPalette = "mono" | "ocean" | "sage" | "amber" | `#${string}`;
 export type GlassIntensity = "subtle" | "normal" | "strong";
 export type HeroVignette = "light" | "normal" | "dark";
 export type LibrarySortMode = "recent" | "playtime" | "name" | "size";
@@ -20,6 +21,7 @@ export type GameSource =
   | "cartridges"
   | "hoyo"
   | "kurogames"
+  | "retrac"
   | "prism"
   | "curseforge"
   | "modrinth"
@@ -128,6 +130,10 @@ export interface CaptureSettings {
   auto_clip_lol_api: boolean;
   auto_clip_cooldown_secs: number;
   sound_feedback: boolean;
+  voice_commands?: boolean;
+  auto_clip_fortnite?: boolean;
+  auto_clip_single_kills?: boolean;
+  valorant_min_kills?: number;
   custom_captures_dir: string;
   audio_device: string;
   mic_device: string;
@@ -152,6 +158,7 @@ export interface LauncherPreferences {
   hide_unplayed_quick: boolean;
   hover_select?: boolean;
   minimize_on_launch: boolean;
+  close_to_tray?: boolean;
   process_poll_secs: number;
   language?: AppLanguage;
   auto_update?: boolean;
@@ -184,12 +191,15 @@ export interface AppSettings {
   hide_unplayed_quick: boolean;
   hover_select?: boolean;
   minimize_on_launch: boolean;
+  close_to_tray?: boolean;
   process_poll_secs: number;
   language?: AppLanguage;
   auto_update?: boolean;
   update_channel?: UpdateChannel;
   custom_heroes: Record<string, string>;
   custom_covers?: Record<string, string>;
+  home_hidden?: string[];
+  home_shown?: string[];
   capture: CaptureSettings;
   boost?: BoostSettings;
   game_boost_profiles?: Record<string, string>;
@@ -386,7 +396,7 @@ export interface CacheCleanResult {
 }
 
 /** Built-in pages, plus `plugin:<plugin id>/<tab id>` for tabs added by community plugins. */
-export type ViewMode = "hero" | "library" | "captures" | "settings" | `plugin:${string}`;
+export type ViewMode = "hero" | "library" | "catalog" | "captures" | "downloads" | "settings" | `plugin:${string}`;
 
 /** A community plugin folder (see src-tauri/src/user_plugins.rs). */
 export interface UserPluginInfo {

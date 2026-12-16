@@ -26,6 +26,18 @@ pub fn idle_priority(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
+/// The replay encoder: below-normal CPU priority, so a game always wins any
+/// CPU contention (the encoding itself runs on the GPU's encoder). Windows only.
+pub fn below_normal_priority(cmd: &mut Command) -> &mut Command {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+        cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    }
+    cmd
+}
+
 /// Same for the calling thread (in-process OCR). Windows only.
 pub fn lower_current_thread_priority() {
     #[cfg(target_os = "windows")]
@@ -319,7 +331,7 @@ pub fn platform_info() -> PlatformInfo {
     {
         return PlatformInfo {
             os: "windows",
-            launchers: vec!["steam", "epic", "riot", "battlenet", "ubisoft", "ea", "rockstar", "recomp", "gog", "xbox", "roblox", "hoyo", "kurogames", "local"],
+            launchers: vec!["steam", "epic", "riot", "battlenet", "ubisoft", "ea", "rockstar", "recomp", "gog", "xbox", "roblox", "hoyo", "kurogames", "retrac", "local"],
             hyperboost: true,
             timer_resolution: true,
             directx: true,

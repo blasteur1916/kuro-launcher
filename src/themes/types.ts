@@ -26,6 +26,8 @@ export interface ThemeNavProps {
   logoGlitch: boolean;
   /** Pages added by community plugins, in display order. */
   pluginTabs: { view: ViewMode; label: string }[];
+  /** Downloads in progress (badge). */
+  activeDownloads?: number;
 }
 
 export interface ThemeHomeProps {

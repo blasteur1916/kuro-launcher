@@ -703,7 +703,9 @@ fn parse_installed_items(records: Vec<EgiRecord>, catalog: &HashMap<String, Epic
 
     let mut games = Vec::new();
     for (_, list) in by_dir {
-        let size: u64 = list.iter().map(|r| r.manifest_data.build_size).sum();
+        // Content packs (Fortnite's LEGO, Save the World, Festival…) report the
+        // size of the whole shared folder: adding them up multiplied it.
+        let size: u64 = list.iter().map(|r| r.manifest_data.build_size).max().unwrap_or(0);
         let Some(main) = list
             .iter()
             .find(|r| !r.manifest_data.launch_exe.trim().is_empty())
@@ -1429,7 +1431,7 @@ mod tests {
         assert_eq!(games[0].id, "epic_Fortnite");
         assert_eq!(games[0].name, "Fortnite");
         assert_eq!(games[0].appid.as_deref(), Some("fn:item_Fortnite:Fortnite"));
-        assert_eq!(games[0].size_on_disk, 98);
+        assert_eq!(games[0].size_on_disk, 90);
         assert!(games[0].exe_path.as_deref().unwrap().ends_with("FortniteLauncher.exe"));
     }
 

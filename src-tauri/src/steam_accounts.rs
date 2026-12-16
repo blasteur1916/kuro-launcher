@@ -128,12 +128,32 @@ pub fn list_accounts() -> Vec<SteamAccount> {
     accounts
 }
 
-fn steam_running() -> bool {
+pub fn steam_running() -> bool {
     let mut sys = sysinfo::System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     sys.processes()
         .values()
         .any(|p| p.name().to_string_lossy().eq_ignore_ascii_case("steam.exe") || p.name().to_string_lossy() == "steam")
+}
+
+/// Asks Steam to quit and waits for it (forced after 20 s).
+#[cfg(target_os = "windows")]
+pub fn close_steam(exe: &Path) {
+    if !steam_running() {
+        return;
+    }
+    let _ = Command::new(exe).arg("-shutdown").spawn();
+    let started = Instant::now();
+    while steam_running() && started.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    if steam_running() {
+        let mut kill = Command::new("taskkill");
+        kill.args(["/IM", "steam.exe", "/F"]);
+        crate::platform::no_window(&mut kill);
+        let _ = kill.status();
+        std::thread::sleep(Duration::from_millis(800));
+    }
 }
 
 /// Makes `account_name` the auto-login account and restarts Steam on it.
@@ -155,20 +175,7 @@ pub fn switch_account(account_name: &str) -> Result<(), String> {
     }
 
     // 1. Close Steam cleanly (it rewrites loginusers.vdf on exit).
-    if steam_running() {
-        let _ = Command::new(&exe).arg("-shutdown").spawn();
-        let started = Instant::now();
-        while steam_running() && started.elapsed() < Duration::from_secs(20) {
-            std::thread::sleep(Duration::from_millis(400));
-        }
-        if steam_running() {
-            let mut kill = Command::new("taskkill");
-            kill.args(["/IM", "steam.exe", "/F"]);
-            crate::platform::no_window(&mut kill);
-            let _ = kill.status();
-            std::thread::sleep(Duration::from_millis(800));
-        }
-    }
+    close_steam(&exe);
 
     // 2. Auto-login target: registry + loginusers.vdf flags.
     let key = winreg::RegKey::predef(HKEY_CURRENT_USER)

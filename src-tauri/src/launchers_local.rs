@@ -353,17 +353,41 @@ fn clean_exe_path(raw: &str) -> Option<String> {
     }
 }
 
+/// Real size of a game folder (every file, all levels). Walking a big game
+/// takes a moment, so results are kept for 10 minutes: library refreshes
+/// stay instant.
 fn dir_size_quick(dir: &Path) -> u64 {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return 0;
-    };
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (Instant, u64)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some((at, size)) = cache.lock().ok().and_then(|c| c.get(dir).copied()) {
+        if at.elapsed() < Duration::from_secs(600) {
+            return size;
+        }
+    }
     let mut sum = 0u64;
-    for e in entries.flatten().take(40) {
-        if let Ok(meta) = e.metadata() {
-            if meta.is_file() {
-                sum = sum.saturating_add(meta.len());
+    let mut files = 0u32;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&d) else { continue };
+        for e in entries.flatten() {
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                stack.push(e.path());
+            } else if ft.is_file() {
+                sum = sum.saturating_add(e.metadata().map(|m| m.len()).unwrap_or(0));
+                files += 1;
             }
         }
+        // Safety net for pathological folders.
+        if files > 400_000 {
+            break;
+        }
+    }
+    if let Ok(mut c) = cache.lock() {
+        c.insert(dir.to_path_buf(), (Instant::now(), sum));
     }
     sum
 }
@@ -2283,6 +2307,86 @@ fn scan_kuro_games() -> Vec<Game> {
     Vec::new()
 }
 
+/// Retrac (unofficial Fortnite OG launcher), installed per user in
+/// `%LOCALAPPDATA%\Retrac Launcher`: shown as one game that opens it.
+#[cfg(target_os = "windows")]
+fn scan_retrac_games() -> Vec<Game> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for (hive, path) in [
+        (RegKey::predef(HKEY_CURRENT_USER), r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (RegKey::predef(HKEY_LOCAL_MACHINE), r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+    ] {
+        let Ok(base) = hive.open_subkey(path) else { continue };
+        for name in base.enum_keys().flatten() {
+            let Ok(k) = base.open_subkey(&name) else { continue };
+            let display: String = k.get_value("DisplayName").unwrap_or_default();
+            if !display.to_ascii_lowercase().contains("retrac") {
+                continue;
+            }
+            let from_icon = k
+                .get_value::<String, _>("DisplayIcon")
+                .ok()
+                .and_then(|i| i.split(',').next().map(|s| s.trim().trim_matches('"').to_string()))
+                .and_then(|i| Path::new(&i).parent().map(Path::to_path_buf));
+            let from_location = k.get_value::<String, _>("InstallLocation").ok().map(|s| PathBuf::from(s.trim().trim_matches('"')));
+            dirs.extend(from_location.into_iter().chain(from_icon));
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        dirs.push(Path::new(&local).join("Retrac Launcher"));
+        dirs.push(Path::new(&local).join("Programs").join("Retrac Launcher"));
+    }
+    let exe = dirs.into_iter().filter(|d| d.is_dir()).find_map(|dir| {
+        let mut exes: Vec<PathBuf> = fs::read_dir(&dir)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
+            .filter(|p| !p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default().contains("uninstall"))
+            .collect();
+        // The launcher itself first ("Retrac Launcher.exe").
+        exes.sort_by_key(|p| !p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase().contains("retrac")).unwrap_or(false));
+        exes.into_iter().next()
+    });
+    let Some(exe) = exe else { return Vec::new() };
+    vec![Game {
+        id: "retrac_fortnite".to_string(),
+        appid: Some("fortnite".to_string()),
+        name: "Fortnite OG (Retrac)".to_string(),
+        source: "retrac".to_string(),
+        size_on_disk: 0,
+        last_played: 0,
+        playtime_minutes: 0,
+        playtime_2weeks_minutes: 0,
+        install_dir: exe.parent().map(|p| p.to_string_lossy().to_string()),
+        exe_path: Some(exe.to_string_lossy().to_string()),
+        hero_url: String::new(),
+        logo_url: String::new(),
+        cover_url: String::new(),
+        icon_url: String::new(),
+        is_favorite: false,
+        tag: "Retrac".to_string(),
+    }]
+}
+
+#[cfg(not(target_os = "windows"))]
+fn scan_retrac_games() -> Vec<Game> {
+    Vec::new()
+}
+
+fn launch_retrac(exe_path: Option<&str>) -> Result<(), String> {
+    let exe = exe_path
+        .filter(|p| Path::new(p).is_file())
+        .ok_or_else(|| crate::tr!("Retrac Launcher introuvable", "Retrac Launcher not found"))?;
+    let mut cmd = Command::new(exe);
+    if let Some(dir) = Path::new(exe).parent() {
+        cmd.current_dir(dir);
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| crate::tr!("Impossible de lancer Retrac : {e}", "Couldn't start Retrac: {e}"))
+}
+
 pub fn scan_other_launcher_games() -> Vec<Game> {
     let mut games = Vec::new();
     games.extend(scan_riot_games());
@@ -2298,13 +2402,14 @@ pub fn scan_other_launcher_games() -> Vec<Game> {
     games.extend(scan_kuro_games());
     #[cfg(target_os = "linux")]
     games.extend(crate::cartridges::scan_games());
+    games.extend(scan_retrac_games());
     games
 }
 
 pub fn is_external_launcher_source(source: &str) -> bool {
     matches!(
         source,
-        "riot" | "battlenet" | "ubisoft" | "gog" | "ea" | "rockstar" | "recomp" | "xbox" | "roblox" | "hoyo" | "kurogames" | "cartridges"
+        "riot" | "battlenet" | "ubisoft" | "gog" | "ea" | "rockstar" | "recomp" | "xbox" | "roblox" | "hoyo" | "kurogames" | "cartridges" | "retrac"
     )
 }
 
@@ -2322,6 +2427,7 @@ pub fn is_external_launcher_id(id: &str) -> bool {
         || id.starts_with("hoyo_")
         || id.starts_with("kurogames_")
         || id.starts_with(crate::cartridges::ID_PREFIX)
+        || id.starts_with("retrac_")
 }
 
 pub fn is_ignored_launcher_helper(proc_name: &str) -> bool {
@@ -2392,6 +2498,8 @@ pub fn known_external_process_names(id: &str, name: &str) -> &'static [&'static 
         &["bh3.exe"]
     } else if id_l == "kurogames_wuwa" || name_l.contains("wuthering waves") {
         &["wuthering waves.exe", "client-win64-shipping.exe"]
+    } else if id_l == "retrac_fortnite" {
+        &["fortniteclient-win64-shipping.exe", "fortnitelauncher.exe"]
     } else if id_l == "kurogames_pgr" || name_l.contains("gray raven") {
         &["pgr.exe"]
     } else if id_l.starts_with("roblox_") || name_l.contains("roblox") {
@@ -2437,6 +2545,10 @@ pub fn launch_external_launcher_game(
             .spawn()
             .map_err(|e| crate::tr!("Impossible de lancer Riot ({product}): {e}", "Couldn't start Riot ({product}): {e}"))?;
         return Ok(());
+    }
+
+    if source == "retrac" {
+        return launch_retrac(exe_path);
     }
 
     if source == "hoyo" || source == "kurogames" {
@@ -2731,5 +2843,40 @@ mod tests {
         let cfg = parse_xbox_game_config(xml).expect("parsed");
         assert_eq!(cfg.name, "Halo Infinite");
         assert_eq!(cfg.exe.as_deref(), Some("Game-Win64.exe"));
+    }
+
+}
+
+#[cfg(test)]
+mod audit {
+    /// Read-only audit of every launcher on this PC:
+    /// `cargo test -- --ignored launcher_audit --nocapture`
+    #[test]
+    #[ignore]
+    fn launcher_audit() {
+        use std::collections::BTreeMap;
+        let mut games = crate::steam_local::scan_steam_games();
+        games.extend(crate::epic_local::scan_epic_games());
+        games.extend(super::scan_other_launcher_games());
+        let all_plugins: Vec<String> = crate::plugins::list_plugins(&[]).into_iter().map(|p| p.id).collect();
+        games.extend(crate::plugins::scan_plugin_games(&all_plugins));
+        let mut by_source: BTreeMap<String, (usize, usize, Vec<String>)> = BTreeMap::new();
+        for g in &games {
+            let e = by_source.entry(g.source.clone()).or_default();
+            e.0 += 1;
+            // Steam and Epic launch through their URI, others need a file.
+            let exe_ok = matches!(g.source.as_str(), "steam" | "epic" | "xbox" | "riot" | "battlenet" | "ubisoft" | "ea" | "roblox")
+                || g.exe_path.as_deref().is_some_and(|p| std::path::Path::new(p).exists())
+                || crate::plugins::is_plugin_source(&g.source);
+            if exe_ok {
+                e.1 += 1;
+            } else {
+                e.2.push(format!("{} ({:?})", g.name, g.exe_path));
+            }
+        }
+        for (src, (n, ok, bad)) in &by_source {
+            println!("AUDIT {src}: {n} games, {ok} launchable; missing: {bad:?}");
+        }
+        println!("AUDIT diagnostics:\n{}", crate::diagnostics::render_text(&crate::diagnostics::build_report(&games)));
     }
 }

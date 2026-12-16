@@ -4,9 +4,11 @@ import App from "./App";
 import { ScreenOverlay } from "./components/ScreenOverlay";
 import { preloadPlatformInfo } from "./lib/platformInfo";
 import { installGlobalErrorLogging } from "./lib/debug";
+import { installNativeFeel } from "./lib/nativeFeel";
 import "./index.css";
 
 installGlobalErrorLogging();
+installNativeFeel();
 
 const isOverlay =
   new URLSearchParams(window.location.search).get("overlay") === "1";

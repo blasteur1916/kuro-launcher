@@ -682,8 +682,6 @@ pub fn is_throttlable_background_app(proc_name: &str) -> bool {
             | "eadesktop.exe"
             | "ealauncher.exe"
             | "battle.net.exe"
-            | "riotclientux.exe"
-            | "riotclientuxrender.exe"
             | "teams.exe"
             | "ms-teams.exe"
             | "onedrive.exe"
@@ -698,6 +696,15 @@ pub fn is_throttlable_background_app(proc_name: &str) -> bool {
             | "adobe desktop service.exe"
             | "ccxprocess.exe"
             | "creative cloud.exe"
+    )
+}
+
+/// Store launchers that start games themselves.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn is_store_launcher(proc_name: &str) -> bool {
+    matches!(
+        proc_name.trim().to_ascii_lowercase().as_str(),
+        "steamwebhelper.exe" | "epicwebhelper.exe" | "epicgameslauncher.exe" | "eadesktop.exe" | "ealauncher.exe" | "battle.net.exe"
     )
 }
 
@@ -740,6 +747,8 @@ fn is_sensitive_process(proc_name: &str) -> bool {
     is_protected_process(&lower)
         || [
             "anticheat", "easyanticheat", "battleye", "beservice", "bedaisy", "vanguard", "faceit",
+            // Riot's client starts Valorant / LoL and runs the LoL lobby: never slowed down.
+            "riotclient", "riot client", "leagueclient",
             "audio", "voicemeeter", "nahimic", "sonic", "rtss", "afterburner", "obs", "streamlabs",
             "teamspeak", "ts3client", "mumble", "medal", "overwolf", "nvcontainer", "nvdisplay",
             "nvidia", "amdrs", "radeon", "igfx", "msedgewebview2", "ctfmon", "dllhost", "conhost",
@@ -992,6 +1001,11 @@ fn apply_background_containment(
             }
         }
 
+        // Store launchers start the game: while it isn't running yet, slowing
+        // them down delays (or breaks) the launch.
+        if game_pids.is_empty() && is_store_launcher(&pname_orig) {
+            continue;
+        }
         let is_known_hog =
             settings.throttle_background_apps && is_throttlable_background_app(&pname_orig);
         let is_cpu_spike =

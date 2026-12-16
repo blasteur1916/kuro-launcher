@@ -24,7 +24,13 @@ import { installSmoothWheelScroll } from "./lib/smoothScroll";
 import { HeroBackdrop } from "./components/HeroBackdrop";
 import { HeroDetails } from "./components/HeroDetails";
 import { HomeShelf } from "./components/HomeShelf";
+import { isHiddenFromHome, sortForHome, type HomeSort } from "./lib/homeVisibility";
 import { FriendsButton, NavBar } from "./components/NavBar";
+import { ClassicLeftDock } from "./components/classic/ClassicLeftDock";
+import { ClassicTopBar } from "./components/classic/ClassicTopBar";
+import { ClassicFriendsDock } from "./components/classic/ClassicFriendsDock";
+import { ClassicHeroDetails } from "./components/classic/ClassicHeroDetails";
+import { loadUiDesign, saveUiDesign, type UiDesign } from "./lib/uiDesign";
 import { SteamAccountMenu } from "./components/SteamAccountMenu";
 import { TopBar } from "./components/TopBar";
 import type { SettingsTab } from "./components/SettingsView";
@@ -61,6 +67,8 @@ const loadLibraryGrid = () => import("./components/LibraryGrid");
 const loadGameDetails = () => import("./components/GameDetailsView");
 const LibraryGrid = lazy(() => loadLibraryGrid().then((m) => ({ default: m.LibraryGrid })));
 const GameDetailsView = lazy(() => loadGameDetails().then((m) => ({ default: m.GameDetailsView })));
+const CatalogView = lazy(() => import("./components/CatalogView").then((m) => ({ default: m.CatalogView })));
+const DownloadsView = lazy(() => import("./components/DownloadsView").then((m) => ({ default: m.DownloadsView })));
 const BigScreenView = lazy(() => import("./components/BigScreenView").then((m) => ({ default: m.BigScreenView })));
 
 export default function App() {
@@ -68,8 +76,26 @@ export default function App() {
   const [runningGameIds, setRunningGameIds] = useState<Set<string>>(new Set());
   const [bigScreen, setBigScreen] = useState(false);
   const [detailsGameId, setDetailsGameId] = useState<string | null>(null);
+  const [activeDownloads, setActiveDownloads] = useState(0);
+  // Badge on "Downloads": a light check every 15 s while Kuro is visible.
+  useEffect(() => {
+    const check = () => {
+      if (document.hidden) return;
+      void api
+        .getDownloads()
+        .then((list) => setActiveDownloads(list.filter((d) => d.state === "downloading" || d.state === "installing" || d.state === "verifying").length))
+        .catch(() => {});
+    };
+    check();
+    const t = window.setInterval(check, 15_000);
+    return () => window.clearInterval(t);
+  }, []);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("hero");
+  // Switching page from the top bar leaves the game page.
+  useEffect(() => {
+    setDetailsGameId(null);
+  }, [viewMode]);
   const [libraryFilter, setLibraryFilter] = useState<"all" | "favorites">("all");
   const [settings, setSettings] = useState<AppSettings>({
     steam_api_key: "",
@@ -189,6 +215,13 @@ export default function App() {
   const [takingScreen, setTakingScreen] = useState(false);
   const [heroSelectionNonce, setHeroSelectionNonce] = useState(0);
   const [heroScrolled, setHeroScrolled] = useState(false);
+  // "classic": the 1.x look (left dock, quick games top right, friends on the right).
+  const [uiDesign, setUiDesign] = useState<UiDesign>(loadUiDesign);
+  const classic = uiDesign === "classic";
+  const changeUiDesign = useCallback((next: UiDesign) => {
+    setUiDesign(next);
+    saveUiDesign(next);
+  }, []);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [showUninstalledSteam, setShowUninstalledSteam] = useState<boolean>(() => {
@@ -375,6 +408,11 @@ export default function App() {
       });
     });
 
+    // A kill-streak clip replaced by the longer one of the same fight.
+    const unlistenDeleted = listen<string>("capture-deleted", (event) => {
+      setCaptures((prev) => prev.filter((c) => c.path !== event.payload));
+    });
+
     const unlistenNotice = listen<{
       message: string;
       kind: string;
@@ -413,8 +451,30 @@ export default function App() {
       }
     );
 
+    // Tray menu: open a page directly.
+    const unlistenVoice = listen<string>("voice-status", (event) => {
+      showToast(
+        event.payload === "listening"
+          ? pick(
+              "Commandes vocales actives : dites « Kuro clip »",
+              "Voice commands on: say \"Kuro clip that\"",
+              "Comandos de voz activos: di «Kuro clip that»",
+              "Sprachbefehle aktiv: sag „Kuro clip that“",
+              "Polecenia głosowe włączone: powiedz „Kuro clip that”"
+            )
+          : pick(`Commandes vocales : ${event.payload}`, `Voice commands: ${event.payload}`, `Comandos de voz: ${event.payload}`, `Sprachbefehle: ${event.payload}`, `Polecenia głosowe: ${event.payload}`)
+      );
+    });
+
+    const unlistenOpenView = listen<string>("open-view", (event) => {
+      if (event.payload === "downloads") setViewMode("downloads");
+    });
+
     return () => {
+      void unlistenOpenView.then((fn) => fn());
+      void unlistenVoice.then((fn) => fn());
       void unlistenCreated.then((fn) => fn());
+      void unlistenDeleted.then((fn) => fn());
       void unlistenNotice.then((fn) => fn());
       void unlistenPlaytime.then((fn) => fn());
       void unlistenLibrary.then((fn) => fn());
@@ -501,17 +561,56 @@ export default function App() {
     () =>
       sortedGames.find((g) => g.id === selectedGameId) ??
       uninstalledSteamGames.find((g) => g.id === selectedGameId) ??
+      sortedGames.find((g) => !isHiddenFromHome(g, settings)) ??
       sortedGames[0] ??
       null,
-    [sortedGames, uninstalledSteamGames, selectedGameId]
+    [sortedGames, uninstalledSteamGames, selectedGameId, settings]
   );
 
+  const [homeSort, setHomeSort] = useState<HomeSort>(() => {
+    try {
+      const v = localStorage.getItem("kuro_home_sort");
+      return v === "favorites" || v === "playtime" ? v : "recent";
+    } catch {
+      return "recent";
+    }
+  });
+  // Home only shows the games the user wants there (tools like Wallpaper Engine stay off).
+  const homeGames = useMemo(() => games.filter((g) => !isHiddenFromHome(g, settings)), [games, settings]);
   const recentGames = useMemo(() => {
-    const played = games.filter((g) => g.last_played > 0).sort((a, b) => b.last_played - a.last_played);
-    return (played.length > 0 ? played : sortedGames).slice(0, 14);
-  }, [games, sortedGames]);
+    const list = sortForHome(homeGames, homeSort);
+    return (list.length > 0 ? list : sortForHome(homeGames, "favorites")).slice(0, 14);
+  }, [homeGames, homeSort]);
 
-  const hasFriendsDock = false;
+  const setHomeVisibility = async (game: Game, visible: boolean) => {
+    try {
+      setSettings(await api.setHomeVisibility(game.id, visible));
+      showToast(
+        visible
+          ? pick(`${game.name} est de retour sur l'accueil`, `${game.name} is back on Home`, `${game.name} vuelve al inicio`, `${game.name} ist wieder auf der Startseite`, `${game.name} wraca na stronę główną`)
+          : pick(
+              `${game.name} masqué de l'accueil (toujours dans la bibliothèque)`,
+              `${game.name} hidden from Home (still in your library)`,
+              `${game.name} oculto del inicio (sigue en la biblioteca)`,
+              `${game.name} auf der Startseite ausgeblendet (bleibt in der Bibliothek)`,
+              `${game.name} ukryte na stronie głównej (nadal w bibliotece)`
+            )
+      );
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
+  // Classic design: favorites first, then recent games, in the top-right dock.
+  const quickDockGames = useMemo(() => {
+    const favs = homeGames.filter((g) => g.is_favorite);
+    const seen = new Set(favs.map((g) => g.id));
+    const merged = [...favs, ...sortForHome(homeGames, "recent").filter((g) => !seen.has(g.id))];
+    const limit = Math.min(16, Math.max(4, settings.right_list_count ?? 10));
+    return merged.slice(0, Math.max(favs.length, limit));
+  }, [homeGames, settings.right_list_count]);
+
+  const hasFriendsDock = classic && (settings.show_friends ?? true) && (social?.friends?.length ?? 0) > 0;
 
   const loadUninstalledSteam = useCallback(
     async (notify = false) => {
@@ -687,6 +786,7 @@ export default function App() {
       hover_select: patch.hover_select ?? settings.hover_select ?? false,
       minimize_on_launch:
         patch.minimize_on_launch ?? settings.minimize_on_launch ?? false,
+      close_to_tray: patch.close_to_tray ?? settings.close_to_tray ?? true,
       process_poll_secs: patch.process_poll_secs ?? settings.process_poll_secs ?? 3,
       language: patch.language ?? settings.language ?? detectSystemLanguage(),
       auto_update: patch.auto_update ?? settings.auto_update ?? true,
@@ -869,6 +969,12 @@ export default function App() {
   const handleToggleReplay = async () => {
     setTogglingReplay(true);
     try {
+      // Turned off in Settings: switching it back on goes through the setting.
+      if (!replayStatus.active && settings.capture.clips_enabled === false) {
+        setSettings(await api.updateCaptureSettings({ ...settings.capture, clips_enabled: true }));
+        setReplayStatus(await api.getReplayStatus());
+        return;
+      }
       const status = replayStatus.active
         ? await api.stopReplayBuffer()
         : await api.startReplayBuffer();
@@ -1357,7 +1463,7 @@ export default function App() {
     <I18nProvider language={lang}>
       <DevThemeProvider value={devTheme}>
       <MotionConfig reducedMotion={settings.reduced_motion ? "always" : "user"}>
-      <div className={`relative h-screen w-screen overflow-hidden bg-zinc-950 text-white select-none ${settings.reduced_motion ? "perf-eco" : ""}`}>
+      <div className={`relative h-screen w-screen overflow-hidden bg-zinc-950 text-white select-none ${settings.reduced_motion ? "perf-eco" : ""} ${classic ? "kuro-classic" : ""}`}>
         {/* Dynamic Hero Background (randomized on selection unless custom, plus slideshow) */}
         {!ThemeHome && <HeroBackdrop
           game={selectedGame}
@@ -1371,20 +1477,60 @@ export default function App() {
         />}
 
         {/* Left Navigation Dock */}
-        <ThemeNav
-          activeView={viewMode}
-          onSelectView={(mode) => {
-            if (mode === "library") setLibraryFilter("all");
-            if (mode === "settings") setSettingsTab("activity");
-            setViewMode(mode);
-          }}
-          onLogoTap={logoTaps.tap}
-          logoGlitch={logoTaps.glitch}
-          pluginTabs={navTabs}
-        />
+        {classic ? (
+          <>
+            <ClassicLeftDock
+              activeView={viewMode}
+              activeDownloads={activeDownloads}
+              onSelectView={(mode) => {
+                setDetailsGameId(null);
+                if (mode === "library") setLibraryFilter("all");
+                if (mode === "settings") setSettingsTab("activity");
+                setViewMode(mode);
+              }}
+              onRefresh={() => void loadLibrary()}
+              refreshing={refreshingLibrary}
+            />
+            <ClassicTopBar
+              quickGames={quickDockGames}
+              allGames={sortedGames}
+              selectedGameId={selectedGame?.id ?? null}
+              profile={social?.profile ?? null}
+              profileCustom={settings.profile_custom}
+              socialLoading={false}
+              showGameAndProfile={viewMode === "hero"}
+              showFavorites={settings.show_favorites_bar ?? true}
+              showProfile={settings.show_profile_pill ?? true}
+              heroScrolled={heroScrolled}
+              onSelectGame={handleSelectGame}
+              onPlayGame={(g) => void handlePlay(g)}
+              onOpenLibrary={() => {
+                setLibraryFilter("all");
+                setViewMode("library");
+              }}
+              onRefreshSocial={() => void loadSocial()}
+              onUpdateProfileCustom={handleUpdateProfileCustom}
+            />
+            {hasFriendsDock && <ClassicFriendsDock friends={social?.friends ?? []} />}
+          </>
+        ) : (
+          <ThemeNav
+            activeView={viewMode}
+            activeDownloads={activeDownloads}
+            onSelectView={(mode) => {
+              setDetailsGameId(null);
+              if (mode === "library") setLibraryFilter("all");
+              if (mode === "settings") setSettingsTab("activity");
+              setViewMode(mode);
+            }}
+            onLogoTap={logoTaps.tap}
+            logoGlitch={logoTaps.glitch}
+            pluginTabs={navTabs}
+          />
+        )}
 
         {/* Frameless Title Bar + Top-Right Quick Game Dock & Profile */}
-        <TopBar
+        {!classic && <TopBar
           allGames={sortedGames}
           profile={social?.profile ?? null}
           profileCustom={settings.profile_custom}
@@ -1422,9 +1568,7 @@ export default function App() {
               {(settings.show_friends ?? true) && <FriendsButton friends={social?.friends ?? []} />}
             </>
           }
-        />
-
-        {/* Right Friends Dock */}
+        />}
 
         {/* Main Hero Foreground View + Scrollable Game Dossier below */}
         {viewMode === "hero" && ThemeHome && (
@@ -1453,6 +1597,27 @@ export default function App() {
             }}
             className="relative z-10 h-full w-full overflow-y-auto no-scrollbar"
           >
+            {classic ? (
+              <main
+                className={`relative h-screen w-full flex items-center justify-between pl-28 pt-16 pb-20 ${
+                  hasFriendsDock ? "pr-28" : "pr-10"
+                }`}
+              >
+                {(!initialLoading || selectedGame) && (
+                  <ClassicHeroDetails
+                    game={selectedGame}
+                    launching={launching}
+                    stopping={stopping}
+                    isRunning={selectedGame ? runningGameIds.has(selectedGame.id) : false}
+                    justLaunched={justLaunched}
+                    onPlay={(g) => void handlePlay(g)}
+                    onStop={(g) => void handleStop(g)}
+                    onToggleFavorite={(g) => void handleToggleFavorite(g)}
+                    onOpenSettings={() => setViewMode("settings")}
+                  />
+                )}
+              </main>
+            ) : (
             <main
               className={`relative h-screen w-full flex flex-col justify-end gap-[5vh] pl-[4vw] pt-24 pb-8 ${
                 "pr-[4vw]"
@@ -1478,6 +1643,16 @@ export default function App() {
                 games={(settings.show_favorites_bar ?? true) ? recentGames : []}
                 selectedId={selectedGame?.id ?? null}
                 runningGameIds={runningGameIds}
+                sort={homeSort}
+                onSort={(s) => {
+                  setHomeSort(s);
+                  try {
+                    localStorage.setItem("kuro_home_sort", s);
+                  } catch {
+                    // Ignore storage errors
+                  }
+                }}
+                onHide={(g) => void setHomeVisibility(g, false)}
                 onSelect={handleSelectGame}
                 onPlay={(g) => void handlePlay(g)}
                 onOpenLibrary={() => {
@@ -1486,6 +1661,7 @@ export default function App() {
                 }}
               />
             </main>
+            )}
 
             <GameDossier
               game={selectedGame}
@@ -1563,6 +1739,28 @@ export default function App() {
           )}
 
           {/* Captures & Clips Overlay */}
+          {viewMode === "catalog" && (
+            <Suspense key="catalog" fallback={null}>
+              <CatalogView
+                games={sortedGames}
+                onClose={() => setViewMode("hero")}
+                onPlay={(g) => void handlePlay(g)}
+                onOpenDownloads={() => setViewMode("downloads")}
+              />
+            </Suspense>
+          )}
+
+          {viewMode === "downloads" && (
+            <Suspense key="downloads" fallback={null}>
+              <DownloadsView
+                games={sortedGames}
+                onClose={() => setViewMode("hero")}
+                onPlay={(g) => void handlePlay(g)}
+                onOpenDetails={(g) => setDetailsGameId(g.id)}
+              />
+            </Suspense>
+          )}
+
           {viewMode === "captures" && (
             <Suspense key="captures" fallback={null}>
               <CapturesView
@@ -1619,6 +1817,8 @@ export default function App() {
           {viewMode === "settings" && (
             <Suspense key="settings" fallback={null}>
               <SettingsView
+                uiDesign={uiDesign}
+                onChangeUiDesign={changeUiDesign}
                 settings={settings}
                 analytics={analytics}
                 initialTab={settingsTab}
@@ -1776,6 +1976,8 @@ export default function App() {
               onStop={(g) => void handleStop(g)}
               onToggleFavorite={(g) => void handleToggleFavorite(g)}
               onOpenFolder={(g) => void handleOpenFolder(g)}
+              onHome={isHiddenFromHome(detailsGame, settings) ? false : true}
+              onToggleHome={(g, visible) => void setHomeVisibility(g, visible)}
               onClose={() => setDetailsGameId(null)}
             />
           )}

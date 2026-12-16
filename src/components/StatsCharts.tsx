@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { motion, animate, useMotionValue, useTransform } from "framer-motion";
 import { Clock3, Flame, Gamepad2, Sparkles, Trophy } from "lucide-react";
 import type { AccentPalette, Game, GameSource, PlaySession, PlaytimeAnalytics } from "../types";
+import { paletteHeat, paletteSeries } from "../lib/palette";
 import { PLATFORM_LABELS, PLATFORM_ORDER } from "../lib/platforms";
 import { fallbackArt } from "../lib/fallbackArt";
 import {
@@ -16,34 +17,13 @@ import { sumDaysInWindow } from "../lib/playtime";
 const EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const BACK: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
-const PALETTE_HEX: Record<
-  AccentPalette,
-  [string, string, string, string, string]
-> = {
-  mono: ["#ffffff", "#d4d4d8", "#a1a1aa", "#71717a", "#52525b"],
-  ocean: ["#56a3d9", "#9cd3f8", "#38bdf8", "#818cf8", "#22d3ee"],
-  sage: ["#8fd1ad", "#c9e8d3", "#56a07b", "#ece2a8", "#a9dcc6"],
-  amber: ["#f6c96c", "#fde68a", "#d69429", "#fb923c", "#f59e0b"],
-};
-
 /** `hex` (#rrggbb) at `alpha`; with mono's #ffffff it's the old rgba(255,255,255,a). */
 const tint = (hex: string, alpha: number) => {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 };
 
-const HEAT_PALETTES: Record<AccentPalette, [string, string, string, string, string]> = {
-  mono: [
-    "rgba(255,255,255,0.06)",
-    "rgba(255,255,255,0.16)",
-    "rgba(255,255,255,0.34)",
-    "rgba(255,255,255,0.62)",
-    "rgba(255,255,255,0.92)",
-  ],
-  ocean: ["rgba(255,255,255,0.06)", "#1d4e73", "#2b73a8", "#56a3d9", "#9cd3f8"],
-  sage: ["rgba(255,255,255,0.06)", "#1f4b38", "#2f6b4f", "#56a07b", "#96dbb6"],
-  amber: ["rgba(255,255,255,0.06)", "#664410", "#9c6818", "#d69429", "#f6c96c"],
-};
+
 
 export function AnimatedCount({
   value,
@@ -178,7 +158,7 @@ export function ActivityKpiGrid({
   palette: AccentPalette;
 }) {
   const { pick, lang } = useI18n();
-  const colors = PALETTE_HEX[palette];
+  const colors = paletteSeries(palette);
   const uid = useId().replace(/:/g, "");
 
   const [hoveredBar3, setHoveredBar3] = useState<number | null>(null);
@@ -682,7 +662,7 @@ export function ActivityPerformanceGauge({
 }) {
   const { pick } = useI18n();
   const uid = useId().replace(/:/g, "");
-  const colors = PALETTE_HEX[palette];
+  const colors = paletteSeries(palette);
 
   const [focusMetric, setFocusMetric] = useState<"all" | "regularity" | "volume">(
     "all"
@@ -1070,7 +1050,7 @@ export function PerGameInteractiveChart({
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [pinnedIdx, setPinnedIdx] = useState<number>(0);
 
-  const colors = PALETTE_HEX[palette];
+  const colors = paletteSeries(palette);
 
   const rows = useMemo(() => {
     return games
@@ -1408,7 +1388,7 @@ export function PlaytimeByHourHeatmap({
   const { pick, lang } = useI18n();
   const weekdayLabels = WEEKDAY_LABELS_BY_LANG[lang];
   const daypartLabels = DAYPART_LABELS_BY_LANG[lang];
-  const heatColors = HEAT_PALETTES[palette];
+  const heatColors = paletteHeat(palette);
   const [hovered, setHovered] = useState<{
     r: number;
     c: number;
@@ -1527,7 +1507,7 @@ export function StorageBreakdownDonut({
   palette: AccentPalette;
 }) {
   const { pick } = useI18n();
-  const colors = PALETTE_HEX[palette];
+  const colors = paletteSeries(palette);
   const [focusIdx, setFocusIdx] = useState<number>(-1);
 
   const { parts, totalBytes } = useMemo(() => {
@@ -1824,7 +1804,7 @@ export function MonthlyWrappedCard({
 }) {
   const { pick, lang, locale } = useI18n();
   const [monthOffset, setMonthOffset] = useState<0 | -1>(0);
-  const colors = PALETTE_HEX[palette];
+  const colors = paletteSeries(palette);
 
   const currentMonth = useMemo(() => monthKeyOffset(monthOffset, locale), [monthOffset, locale]);
   const prevMonth = useMemo(() => monthKeyOffset(monthOffset - 1, locale), [monthOffset, locale]);

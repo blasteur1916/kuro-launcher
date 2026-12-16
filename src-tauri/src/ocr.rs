@@ -19,6 +19,18 @@ fn strip_verbatim_prefix(p: &Path) -> String {
     s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
 }
 
+// The OCR engine loads its language model on creation: made once per thread
+// (the OCR worker), not once per image.
+#[cfg(target_os = "windows")]
+thread_local! {
+    static OCR_ENGINE: Option<OcrEngine> = OcrEngine::TryCreateFromUserProfileLanguages().ok();
+}
+
+#[cfg(target_os = "windows")]
+fn with_engine<T>(f: impl FnOnce(&OcrEngine) -> Option<T>) -> Option<T> {
+    OCR_ENGINE.with(|e| e.as_ref().and_then(f))
+}
+
 #[cfg(target_os = "windows")]
 pub fn ocr_image_file(path: &Path) -> Option<String> {
     let canon = fs::canonicalize(path).ok()?;
@@ -31,8 +43,7 @@ pub fn ocr_image_file(path: &Path) -> Option<String> {
     let stream = file.OpenAsync(FileAccessMode::Read).ok()?.get().ok()?;
     let decoder = BitmapDecoder::CreateAsync(&stream).ok()?.get().ok()?;
     let bitmap = decoder.GetSoftwareBitmapAsync().ok()?.get().ok()?;
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
-    let result = engine.RecognizeAsync(&bitmap).ok()?.get().ok()?;
+    let result = with_engine(|engine| engine.RecognizeAsync(&bitmap).ok()?.get().ok())?;
     let text = result.Text().ok()?.to_string();
     let trimmed = text.trim().to_string();
     if trimmed.is_empty() {
@@ -85,27 +96,71 @@ pub fn ocr_image_words(path: &Path) -> Vec<OcrWord> {
         let stream = file.OpenAsync(FileAccessMode::Read).ok()?.get().ok()?;
         let decoder = BitmapDecoder::CreateAsync(&stream).ok()?.get().ok()?;
         let bitmap = decoder.GetSoftwareBitmapAsync().ok()?.get().ok()?;
-        let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
-        let result = engine.RecognizeAsync(&bitmap).ok()?.get().ok()?;
-        let lines = result.Lines().ok()?;
-        let mut out = Vec::new();
-        for i in 0..lines.Size().ok()? {
-            let words = lines.GetAt(i).ok()?.Words().ok()?;
-            for j in 0..words.Size().ok()? {
-                let word = words.GetAt(j).ok()?;
-                let rect = word.BoundingRect().ok()?;
-                out.push(OcrWord {
-                    text: word.Text().ok()?.to_string(),
-                    x: rect.X,
-                    y: rect.Y,
-                    w: rect.Width,
-                    h: rect.Height,
-                });
-            }
-        }
-        Some(out)
+        recognize_words(&bitmap)
     };
     run().unwrap_or_default()
+}
+
+#[cfg(target_os = "windows")]
+fn recognize_words(bitmap: &windows::Graphics::Imaging::SoftwareBitmap) -> Option<Vec<OcrWord>> {
+    let result = with_engine(|engine| engine.RecognizeAsync(bitmap).ok()?.get().ok())?;
+    let lines = result.Lines().ok()?;
+    let mut out = Vec::new();
+    for i in 0..lines.Size().ok()? {
+        let words = lines.GetAt(i).ok()?.Words().ok()?;
+        for j in 0..words.Size().ok()? {
+            let word = words.GetAt(j).ok()?;
+            let rect = word.BoundingRect().ok()?;
+            out.push(OcrWord {
+                text: word.Text().ok()?.to_string(),
+                x: rect.X,
+                y: rect.Y,
+                w: rect.Width,
+                h: rect.Height,
+            });
+        }
+    }
+    Some(out)
+}
+
+/// An in-memory picture for the OCR engine (no file on disk).
+#[cfg(target_os = "windows")]
+fn gray_bitmap(img: &crate::screen_probe::Gray) -> Option<windows::Graphics::Imaging::SoftwareBitmap> {
+    use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
+    use windows::Storage::Streams::DataWriter;
+    if img.w == 0 || img.h == 0 || img.px.len() != (img.w * img.h) as usize {
+        return None;
+    }
+    let writer = DataWriter::new().ok()?;
+    writer.WriteBytes(&img.px).ok()?;
+    let buffer = writer.DetachBuffer().ok()?;
+    SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Gray8, img.w as i32, img.h as i32).ok()
+}
+
+/// Words and their boxes in an in-memory grayscale picture (screen probe).
+#[cfg(target_os = "windows")]
+pub fn ocr_gray_words(img: &crate::screen_probe::Gray) -> Vec<OcrWord> {
+    gray_bitmap(img).and_then(|b| recognize_words(&b)).unwrap_or_default()
+}
+
+/// All the text of an in-memory grayscale picture (banners).
+#[cfg(target_os = "windows")]
+pub fn ocr_gray_text(img: &crate::screen_probe::Gray) -> Option<String> {
+    let bitmap = gray_bitmap(img)?;
+    let result = with_engine(|engine| engine.RecognizeAsync(&bitmap).ok()?.get().ok())?;
+    let text = result.Text().ok()?.to_string();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn ocr_gray_words(_img: &crate::screen_probe::Gray) -> Vec<OcrWord> {
+    Vec::new()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn ocr_gray_text(_img: &crate::screen_probe::Gray) -> Option<String> {
+    None
 }
 
 /// Word boxes through `tesseract … tsv`.
@@ -157,6 +212,13 @@ fn white_text_filter(threshold: u32) -> String {
     )
 }
 
+/// Keyframes read per 3 s segment (one per second with Kuro's GOP). The kill
+/// feed stays ~5 s on screen, so one frame per segment never misses a kill;
+/// banners (ACE, Clutch) last ~2-3 s: the first and last keyframes. Each
+/// image costs ~40 ms of OCR: 4 images instead of 9 per segment.
+const HUD_FRAMES: &str = r"select='not(mod(n\,2))'";
+const FEED_FRAME: &str = r"select='eq(n\,0)'";
+
 /// Decodes only the keyframes of a segment (one per second with Kuro's GOP),
 /// which is far cheaper than decoding every frame, and crops them for OCR.
 pub fn extract_scan_frames(ts_path: &Path, out_dir: &Path, game_name: &str, kill_feed: bool) -> ScanFrames {
@@ -185,16 +247,16 @@ pub fn extract_scan_frames(ts_path: &Path, out_dir: &Path, game_name: &str, kill
         .arg(ts_path);
     if kill_feed {
         let graph = format!(
-            "[0:v]split=3[a][b][c];[a]{hud_crop}[hud];[b]{feed_crop},{},{upscale}[fa];[c]{feed_crop},{},{upscale}[fb]",
+            "[0:v]split=2[h][f];[h]{HUD_FRAMES},{hud_crop}[hud];[f]{FEED_FRAME},{feed_crop},split=2[b][c];[b]{},{upscale}[fa];[c]{},{upscale}[fb]",
             white_text_filter(170),
             white_text_filter(190)
         );
         cmd.args(["-filter_complex", &graph]);
         for (label, pattern) in [("[hud]", &hud_pattern), ("[fa]", &feed_a), ("[fb]", &feed_b)] {
-            cmd.args(["-map", label, "-fps_mode", "passthrough", "-frames:v", "4"]).arg(pattern);
+            cmd.args(["-map", label, "-fps_mode", "passthrough", "-frames:v", "2"]).arg(pattern);
         }
     } else {
-        cmd.args(["-vf", hud_crop, "-fps_mode", "passthrough", "-frames:v", "3"]).arg(&hud_pattern);
+        cmd.args(["-vf", &format!("{HUD_FRAMES},{hud_crop}"), "-fps_mode", "passthrough", "-frames:v", "2"]).arg(&hud_pattern);
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // Runs during matches: idle priority + EcoQoS so the game never waits on it.
@@ -238,6 +300,45 @@ fn normalize_for_match(input: &str) -> String {
             other => other.to_ascii_lowercase(),
         };
         out.push(lower);
+    }
+    out
+}
+
+/// Games that show a pop-up naming each player the local player eliminates
+/// (only their own kills, never teammates'): Overwatch, Apex Legends, THE FINALS.
+pub fn has_elimination_popups(game: &str) -> bool {
+    let g = game.to_ascii_lowercase();
+    g.contains("overwatch") || g.contains("apex") || g.contains("the finals")
+}
+
+/// Elimination pop-ups ("ELIMINATED <name>", "ÉLIMINATION <name>", Apex's
+/// "KNOCKED DOWN <name>"): the names after each one, to count each
+/// elimination once across frames (a knock then its finish is one kill).
+pub fn elimination_victims(text: &str) -> Vec<String> {
+    let norm = normalize_for_match(text);
+    let tokens: Vec<String> = norm
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .collect();
+    let mut out = Vec::new();
+    for (i, t) in tokens.iter().enumerate() {
+        let knock = t == "knocked" && tokens.get(i + 1).is_some_and(|n| n == "down");
+        if knock {
+            if let Some(name) = tokens.get(i + 2).filter(|n| n.chars().count() >= 2 && !n.starts_with("elimin")) {
+                out.push(name.clone());
+            }
+        } else if t.starts_with("elimin") {
+            // The next word is the eliminated player. "Eliminated BY x" / "éliminé
+            // PAR x" is the player's own death, never a kill.
+            const NOT_A_NAME: &[&str] = &["by", "par", "you", "vous", "de", "the", "le", "la"];
+            if let Some(name) = tokens
+                .get(i + 1)
+                .filter(|n| n.chars().count() >= 2 && !n.starts_with("elimin") && !NOT_A_NAME.contains(&n.as_str()))
+            {
+                out.push(name.clone());
+            }
+        }
     }
     out
 }
@@ -330,7 +431,17 @@ pub fn match_highlight_keyword(game_name: &str, ocr_text: &str) -> Option<String
             ("squad wiped", "Squad Wiped"),
             ("leader de frags", "Kill Leader"),
             ("kill leader", "Kill Leader"),
-            ("champion", "Champion"),
+            ("champions de l'arene", "Champion"),
+            ("you are the champion", "Champion"),
+            ("vous etes les champions", "Champion"),
+        ]
+    } else if game_lower.contains("the finals") {
+        &[
+            ("team wiped", "Team Wipe"),
+            ("equipe eliminee", "Team Wipe"),
+            ("cashout stolen", "Cashout Volé"),
+            ("victory", "Victory"),
+            ("victoire", "Victory"),
         ]
     } else if game_lower.contains("league of legends") {
         &[
@@ -435,6 +546,18 @@ mod tests {
     }
 
     #[test]
+    fn overwatch_elimination_popups_name_the_victims() {
+        assert_eq!(elimination_victims("ELIMINATED GENJIMAIN"), vec!["genjimain".to_string()]);
+        assert_eq!(elimination_victims("ÉLIMINATION Ana42 ÉLIMINATION Rein"), vec!["ana42".to_string(), "rein".to_string()]);
+        assert!(elimination_victims("YOU WERE ELIMINATED BY Widow").is_empty());
+        assert!(elimination_victims("Vous avez été éliminé par Tracer").is_empty());
+        // Apex: a knock names the victim, its finish names them again (one kill).
+        assert_eq!(elimination_victims("KNOCKED DOWN Wraith42"), vec!["wraith42".to_string()]);
+        assert!(has_elimination_popups("THE FINALS") && has_elimination_popups("Apex Legends"));
+        assert!(!has_elimination_popups("Valorant"));
+    }
+
+    #[test]
     fn test_rejects_false_positives_and_deaths() {
         // "ace" substring inside words must NEVER trigger
         assert_eq!(match_highlight_keyword("Valorant", "interface utilisateur"), None);
@@ -454,5 +577,78 @@ mod tests {
     fn test_winrt_ocr_engine_initializes() {
         let engine = OcrEngine::TryCreateFromUserProfileLanguages();
         assert!(engine.is_ok());
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod bench {
+    /// `KURO_OCR_DIR=<folder of png> cargo test --release -- --ignored ocr_speed --nocapture`
+    /// `KURO_OCR_TS=<segment.ts> cargo test --release -- --ignored scan_cost --nocapture`
+    #[test]
+    #[ignore]
+    fn scan_cost() {
+        let Ok(ts) = std::env::var("KURO_OCR_TS") else { return };
+        let out = std::env::temp_dir().join("kuro_scan_cost");
+        let t = std::time::Instant::now();
+        let frames = super::extract_scan_frames(std::path::Path::new(&ts), &out, "VALORANT", true);
+        let extract = t.elapsed();
+        let images: Vec<_> = frames.hud.iter().chain(frames.feed.iter().flatten()).collect();
+        let t = std::time::Instant::now();
+        for p in &images {
+            let _ = super::ocr_image_words(p);
+        }
+        println!("SCAN {} hud + {} feed images; extract {:?}, OCR {:?}", frames.hud.len(), frames.feed.iter().flatten().count(), extract, t.elapsed());
+        let _ = std::fs::remove_dir_all(out);
+    }
+
+    /// The in-memory Gray8 path reads the same words as the file path:
+    /// `KURO_OCR_PNG=<image.png> cargo test -- --ignored gray_matches_file --nocapture`
+    #[test]
+    #[ignore]
+    fn gray_matches_file() {
+        use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
+        use windows::Storage::Streams::{Buffer, DataReader};
+        use windows::Storage::{FileAccessMode, StorageFile};
+        let Ok(png) = std::env::var("KURO_OCR_PNG") else { return };
+        let file = StorageFile::GetFileFromPathAsync(&windows::core::HSTRING::from(png.as_str())).unwrap().get().unwrap();
+        let stream = file.OpenAsync(FileAccessMode::Read).unwrap().get().unwrap();
+        let decoder = BitmapDecoder::CreateAsync(&stream).unwrap().get().unwrap();
+        let bmp = decoder.GetSoftwareBitmapAsync().unwrap().get().unwrap();
+        let gray = SoftwareBitmap::Convert(&bmp, BitmapPixelFormat::Gray8).unwrap();
+        let (w, h) = (gray.PixelWidth().unwrap() as u32, gray.PixelHeight().unwrap() as u32);
+        let buf = Buffer::Create(w * h).unwrap();
+        gray.CopyToBuffer(&buf).unwrap();
+        let reader = DataReader::FromBuffer(&buf).unwrap();
+        let mut px = vec![0u8; (w * h) as usize];
+        reader.ReadBytes(&mut px).unwrap();
+        let img = crate::screen_probe::Gray { w, h, px };
+        let t = std::time::Instant::now();
+        let mem = super::ocr_gray_words(&img);
+        let mem_ms = t.elapsed();
+        let file = super::ocr_image_words(std::path::Path::new(&png));
+        println!(
+            "GRAY {}x{}: memory {} words in {:?} | file {} words | same text: {}",
+            w,
+            h,
+            mem.len(),
+            mem_ms,
+            file.len(),
+            mem.iter().map(|x| x.text.as_str()).collect::<Vec<_>>() == file.iter().map(|x| x.text.as_str()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn ocr_speed() {
+        let Ok(dir) = std::env::var("KURO_OCR_DIR") else { return };
+        let files: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "png")).collect();
+        let t = std::time::Instant::now();
+        for f in &files {
+            let t1 = std::time::Instant::now();
+            let n = super::ocr_image_words(f).len();
+            println!("OCR {:?}: {:?} ({n} words)", f.file_name().unwrap(), t1.elapsed());
+        }
+        let el = t.elapsed();
+        println!("OCR {} images: {:?} total, {:?} each", files.len(), el, el / files.len().max(1) as u32);
     }
 }

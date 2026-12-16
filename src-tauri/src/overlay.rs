@@ -145,3 +145,59 @@ pub fn show_overlay_notification_force(
         cap.overlay_position,
     );
 }
+
+/// Short two-note chime played by Windows itself: heard in-game even when a
+/// fullscreen game hides Kuro's notification window (and the WebView sleeps).
+pub fn play_chime(kind: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::OnceLock;
+        static CLIP: OnceLock<Vec<u8>> = OnceLock::new();
+        static SHOT: OnceLock<Vec<u8>> = OnceLock::new();
+        let wav = if kind == "screenshot" {
+            SHOT.get_or_init(|| chime_wav(&[(1318.5, 0.07)]))
+        } else {
+            CLIP.get_or_init(|| chime_wav(&[(880.0, 0.08), (1318.5, 0.12)]))
+        };
+        unsafe {
+            use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+            // The bytes live in a static: safe for the asynchronous playback.
+            let _ = PlaySoundW(windows::core::PCWSTR(wav.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = kind;
+}
+
+/// 16-bit mono PCM WAV of soft sine notes (frequency Hz, seconds).
+fn chime_wav(notes: &[(f32, f32)]) -> Vec<u8> {
+    const RATE: u32 = 44_100;
+    let mut samples: Vec<i16> = Vec::new();
+    for (freq, secs) in notes {
+        let n = (RATE as f32 * secs) as usize;
+        for i in 0..n {
+            let t = i as f32 / RATE as f32;
+            // Quick attack, smooth decay: no click.
+            let env = (i as f32 / 200.0).min(1.0) * (1.0 - i as f32 / n as f32).powf(1.5);
+            samples.push(((2.0 * std::f32::consts::PI * freq * t).sin() * env * 0.28 * i16::MAX as f32) as i16);
+        }
+    }
+    let data_len = (samples.len() * 2) as u32;
+    let mut wav = Vec::with_capacity(44 + data_len as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&RATE.to_le_bytes());
+    wav.extend_from_slice(&(RATE * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    for s in samples {
+        wav.extend_from_slice(&s.to_le_bytes());
+    }
+    wav
+}

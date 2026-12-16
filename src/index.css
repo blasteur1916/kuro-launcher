@@ -92,3 +92,9 @@ html.pad-mode [data-pad-card]:focus > div:first-child {
 @media (prefers-reduced-motion: reduce) {
   .logo-glitch { animation: none; outline: 1px solid #4ade80; }
 }
+
+/* Classic design: full-screen pages start right of the left dock
+   (the fullscreen mode, z-80, covers the dock and keeps its whole width). */
+.kuro-classic [data-pad-scope]:not(.z-\[80\]) {
+  padding-left: 84px;
+}

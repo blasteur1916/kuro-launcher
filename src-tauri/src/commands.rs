@@ -282,6 +282,11 @@ pub fn get_games_cached(app: &AppHandle) -> Vec<Game> {
     build_games(app, false)
 }
 
+/// Launchers that must start their own games even when a store also lists them.
+fn prefers_own_launcher(source: &str) -> bool {
+    matches!(source, "riot" | "rockstar" | "ubisoft" | "ea" | "battlenet")
+}
+
 fn build_games(app: &AppHandle, rescan: bool) -> Vec<Game> {
     let settings = load_settings(app);
     let library = library_snapshot(&settings.enabled_plugins, rescan);
@@ -315,6 +320,18 @@ fn build_games(app: &AppHandle, rescan: bool) -> Vec<Game> {
         let title_key = normalize_game_title(&g.name);
         if let Some(&existing_idx) = title_index.get(&title_key) {
             let existing = &games[existing_idx];
+            // A game sold on Epic but run by its publisher's launcher (Valorant,
+            // LoL, GTA…): the publisher's entry launches it, Epic's may not.
+            if existing.source == "epic" && prefers_own_launcher(&g.source) {
+                let mut native = g;
+                if native.cover_url.is_empty() && native.hero_url.is_empty() {
+                    native.cover_url = existing.cover_url.clone();
+                    native.hero_url = existing.hero_url.clone();
+                    native.logo_url = existing.logo_url.clone();
+                }
+                games[existing_idx] = native;
+                continue;
+            }
             // Replace only if the existing entry lacks cover art while the new one has valid art
             let existing_has_art = !existing.cover_url.is_empty() || !existing.hero_url.is_empty();
             let new_has_art = !g.cover_url.is_empty() || !g.hero_url.is_empty();
@@ -800,11 +817,13 @@ pub fn collect_running_games_and_pids(app: &AppHandle) -> (Vec<String>, Vec<u32>
     )> = other_games
         .iter()
         .map(|g| {
-            let dir_prefix = g
+            // Retrac's launcher stays open in the background: only the Fortnite
+            // client it starts (known process names) means a match is played.
+            let dir_prefix = (g.source != "retrac").then_some(()).and(g
                 .install_dir
                 .as_ref()
-                .map(|dir| format!("{}\\", normalize_win_path(dir).trim_end_matches('\\')));
-            let exe_norm = if g.source == "riot" || g.source == "battlenet" {
+                .map(|dir| format!("{}\\", normalize_win_path(dir).trim_end_matches('\\'))));
+            let exe_norm = if g.source == "riot" || g.source == "battlenet" || g.source == "retrac" {
                 None
             } else {
                 g.exe_path.as_ref().map(|p| normalize_win_path(p))
@@ -1268,6 +1287,7 @@ pub fn update_preferences(
     settings.hide_unplayed_quick = preferences.hide_unplayed_quick;
     settings.hover_select = preferences.hover_select;
     settings.minimize_on_launch = preferences.minimize_on_launch;
+    settings.close_to_tray = preferences.close_to_tray;
     settings.process_poll_secs = preferences.process_poll_secs.clamp(2, 15);
     settings.auto_update = preferences.auto_update;
     settings.update_channel = match preferences.update_channel.trim() {
@@ -2065,6 +2085,157 @@ pub async fn get_protondb_summary(appid: String) -> Option<ProtonDbSummary> {
     summary
 }
 
+/// Downloads and updates in progress in every store.
+#[tauri::command]
+pub async fn get_downloads() -> Vec<crate::downloads::DownloadItem> {
+    tauri::async_runtime::spawn_blocking(crate::downloads::list_downloads).await.unwrap_or_default()
+}
+
+/// Opens the store's own download page (resume, pause, reorder).
+#[tauri::command]
+pub fn open_store_downloads(source: String) -> Result<(), String> {
+    let uri = match source.as_str() {
+        "steam" => "steam://open/downloads",
+        "epic" => "com.epicgames.launcher://store/library",
+        _ => return Err(crate::tr!("Boutique non prise en charge", "Store not supported")),
+    };
+    crate::platform::open_uri(uri)
+}
+
+/// Steam library folders and their free space, for the install picker.
+#[tauri::command]
+pub async fn get_steam_libraries() -> Vec<crate::downloads::SteamLibrary> {
+    tauri::async_runtime::spawn_blocking(crate::downloads::steam_libraries).await.unwrap_or_default()
+}
+
+fn steam_restart_blocked(app: &AppHandle) -> Option<String> {
+    let (running, _) = collect_running_games_and_pids(app);
+    (!running.is_empty()).then(|| {
+        crate::tr!(
+            "Fermez votre jeu d'abord : Steam doit redémarrer pour lancer le téléchargement.",
+            "Close your game first: Steam has to restart to start the download."
+        )
+    })
+}
+
+/// Starts downloading a Steam game into `library`: Steam restarts in the
+/// background and picks it up.
+#[tauri::command]
+pub async fn start_steam_download(app: AppHandle, appid: String, name: String, library: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(e) = steam_restart_blocked(&app) {
+            return Err(e);
+        }
+        crate::downloads::queue_steam_install(&appid, &name, &library)?;
+        crate::downloads::restart_steam_soon();
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Resumes a paused or queued Steam download.
+#[tauri::command]
+pub async fn resume_steam_download(app: AppHandle, appid: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(e) = steam_restart_blocked(&app) {
+            return Err(e);
+        }
+        crate::downloads::queue_steam_resume(&appid)?;
+        crate::downloads::restart_steam_soon();
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// GPU and driver, and whether DLSS 5 is officially available on this PC.
+#[tauri::command]
+pub async fn get_gpu_dlss_status() -> crate::dlss::GpuDlssStatus {
+    tauri::async_runtime::spawn_blocking(crate::dlss::gpu_status).await.unwrap_or_default()
+}
+
+fn dlss_game_paths(app: &AppHandle, game_id: &str) -> Result<(Game, PathBuf), String> {
+    let game = get_games_cached(app)
+        .into_iter()
+        .find(|g| g.id == game_id)
+        .ok_or_else(|| crate::tr!("Jeu introuvable", "Game not found"))?;
+    let dir = game
+        .install_dir
+        .clone()
+        .map(PathBuf::from)
+        .filter(|d| d.is_dir())
+        .ok_or_else(|| crate::tr!("Dossier du jeu introuvable", "Game folder not found"))?;
+    Ok((game, dir))
+}
+
+/// DLSS in one game (versions, frame generation, DLSS 5 state, anti-cheat).
+#[tauri::command]
+pub async fn get_game_dlss_info(app: AppHandle, game_id: String) -> Result<crate::dlss::GameDlssInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (game, dir) = dlss_game_paths(&app, &game_id)?;
+        Ok(crate::dlss::game_info_for(&dir, game.exe_path.as_deref().map(Path::new), &game.source, game.appid.as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Puts the DLSS 5 files the user picked next to the game. Returns a warning
+/// when the library isn't NVIDIA-signed (patched copy).
+#[tauri::command]
+pub async fn install_dlss5(
+    app: AppHandle,
+    game_id: String,
+    reshade: String,
+    addon: String,
+    library: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (game, dir) = dlss_game_paths(&app, &game_id)?;
+        let info = crate::dlss::game_info_for(&dir, game.exe_path.as_deref().map(Path::new), &game.source, game.appid.as_deref());
+        let target = info
+            .target_dir
+            .clone()
+            .map(PathBuf::from)
+            .ok_or_else(|| crate::tr!("Exécutable du jeu introuvable", "Game executable not found"))?;
+        crate::dlss::install(
+            &target,
+            &info,
+            crate::dlss::Dlss5Files { reshade: Path::new(&reshade), addon: Path::new(&addon), library: Path::new(&library) },
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Removes Kuro's DLSS 5 setup from a game and restores the original files.
+#[tauri::command]
+pub async fn uninstall_dlss5(app: AppHandle, game_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (game, dir) = dlss_game_paths(&app, &game_id)?;
+        let info = crate::dlss::game_info_for(&dir, game.exe_path.as_deref().map(Path::new), &game.source, game.appid.as_deref());
+        let target = info.target_dir.map(PathBuf::from).ok_or_else(|| crate::tr!("Dossier du jeu introuvable", "Game folder not found"))?;
+        crate::dlss::uninstall(&target)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Shows or hides a game on the home screen (the library always lists it).
+#[tauri::command]
+pub fn set_home_visibility(app: AppHandle, game_id: String, visible: bool) -> Result<AppSettings, String> {
+    let mut settings = load_settings(&app);
+    settings.home_hidden.retain(|g| g != &game_id);
+    settings.home_shown.retain(|g| g != &game_id);
+    if visible {
+        settings.home_shown.push(game_id);
+    } else {
+        settings.home_hidden.push(game_id);
+    }
+    save_settings_to_disk(&app, &settings)?;
+    Ok(settings)
+}
+
 /// Library cover for one game; an empty `cover_url` restores the original.
 #[tauri::command]
 pub fn set_custom_cover(app: AppHandle, game_id: String, cover_url: String) -> Result<AppSettings, String> {
@@ -2309,6 +2480,7 @@ pub fn update_capture_settings(
     let prev = load_settings(&app);
     let was_active = capture::get_replay_status(&app).active;
     let need_restart = was_active
+        && capture_settings.clips_enabled
         && (prev.capture.replay_duration != capture_settings.replay_duration
             || prev.capture.fps != capture_settings.fps
             || prev.capture.codec != capture_settings.codec
@@ -2322,6 +2494,7 @@ pub fn update_capture_settings(
 
     capture::sync_global_shortcuts(&app, &capture_settings)?;
     let clips_toggled = prev.capture.clips_enabled != capture_settings.clips_enabled;
+    crate::voice::apply(&app, capture_settings.voice_commands);
 
     let mut next = prev;
     next.capture = capture_settings;
@@ -2656,6 +2829,34 @@ pub async fn download_and_install_update(url: String, filename: String) -> Resul
 /// Opens a Kuro GitHub page (release notes) in the default browser.
 /// Opens a web link in the browser (game website, ProtonDB, store page).
 /// Only plain https links: never files, other schemes or command lines.
+/// Store catalog (all stores, owned or not): featured shelves.
+#[tauri::command]
+pub async fn get_catalog_home() -> crate::catalog::CatalogHome {
+    crate::catalog::home().await
+}
+
+/// One page of the Steam catalog, optionally for one tag.
+#[tauri::command]
+pub async fn browse_catalog(filter: String, tag: Option<u32>, page: u32) -> Vec<crate::catalog::CatalogItem> {
+    crate::catalog::browse(&filter, tag, page).await
+}
+
+#[tauri::command]
+pub async fn search_catalog(query: String) -> Vec<crate::catalog::CatalogItem> {
+    crate::catalog::search(&query).await
+}
+
+/// Opens a game's page in its launcher (Battle.net, Steam, Epic).
+#[tauri::command]
+pub fn open_store_uri(uri: String) -> Result<(), String> {
+    let u = uri.trim();
+    let allowed = ["battlenet://", "steam://", "com.epicgames.launcher://"].iter().any(|p| u.starts_with(p));
+    if !allowed || u.chars().any(|c| c.is_whitespace() || c == '"' || c == '&' || c == '|') || u.len() > 512 {
+        return Err(crate::tr!("Lien non autorisé.", "Link not allowed."));
+    }
+    crate::platform::open_uri(u)
+}
+
 #[tauri::command]
 pub fn open_link(url: String) -> Result<(), String> {
     let u = url.trim();

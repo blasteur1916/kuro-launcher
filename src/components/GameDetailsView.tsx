@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, Download, ExternalLink, FolderOpen, Play, Square, Star } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, Eye, EyeOff, FolderOpen, Play, Square, Star } from "lucide-react";
 import type { Game, GameCollection, GameDetails } from "../types";
 import { api, formatLastPlayed, formatPlaytime, formatSize, resolveImageSrc, type GameInstallInfo } from "../lib/tauri";
 import { PLATFORM_LABELS } from "../lib/platforms";
@@ -9,6 +9,7 @@ import { useI18n } from "../lib/i18n";
 import { gameHeroSrc, gameLogoSrc } from "./GameCover";
 import { CollectionMenu } from "./CollectionMenu";
 import { ProtonBadge } from "./ProtonBadge";
+import { DlssPanel } from "./DlssPanel";
 
 interface GameDetailsViewProps {
   game: Game;
@@ -19,6 +20,9 @@ interface GameDetailsViewProps {
   onStop: (game: Game) => void;
   onToggleFavorite: (game: Game) => void;
   onOpenFolder: (game: Game) => void;
+  /** Shown on the home screen. */
+  onHome: boolean;
+  onToggleHome: (game: Game, visible: boolean) => void;
   onClose: () => void;
 }
 
@@ -32,6 +36,8 @@ export function GameDetailsView({
   onStop,
   onToggleFavorite,
   onOpenFolder,
+  onHome,
+  onToggleHome,
   onClose,
 }: GameDetailsViewProps) {
   const { pick, lang } = useI18n();
@@ -170,6 +176,21 @@ export function GameDetailsView({
               onChange={onChangeCollections}
               className="[&>button]:w-12 [&>button]:h-12"
             />
+            <button
+              type="button"
+              onClick={() => onToggleHome(game, !onHome)}
+              title={
+                onHome
+                  ? pick("Masquer de l'accueil", "Hide from Home", "Ocultar del inicio", "Auf Startseite ausblenden", "Ukryj na stronie głównej")
+                  : pick("Afficher sur l'accueil", "Show on Home", "Mostrar en el inicio", "Auf Startseite zeigen", "Pokaż na stronie głównej")
+              }
+              className="h-12 px-5 rounded-full bg-black/50 hover:bg-white/15 inline-flex items-center gap-2 text-sm font-semibold text-white transition"
+            >
+              {onHome ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {onHome
+                ? pick("Masquer de l'accueil", "Hide from Home", "Ocultar del inicio", "Ausblenden", "Ukryj")
+                : pick("Afficher sur l'accueil", "Show on Home", "Mostrar en el inicio", "Auf Startseite zeigen", "Pokaż")}
+            </button>
             {game.install_dir && (
               <button
                 type="button"
@@ -289,6 +310,8 @@ export function GameDetailsView({
             {row(pick("Taille", "Size", "Tamaño", "Größe", "Rozmiar"), (install?.size_on_disk ?? game.size_on_disk) > 0 ? formatSize(install?.size_on_disk ?? game.size_on_disk) : null)}
             {row(pick("Emplacement", "Location", "Ubicación", "Speicherort", "Lokalizacja"), install?.install_dir ?? game.install_dir)}
           </div>
+
+          <DlssPanel game={game} storeAntiCheat={(details?.categories ?? []).some((c) => /anti-?cheat/i.test(c))} />
 
           {details?.categories && details.categories.length > 0 && (
             <div className="flex flex-wrap gap-1.5">

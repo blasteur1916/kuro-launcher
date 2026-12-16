@@ -6,6 +6,8 @@ export const PROMPT = "scplegion@kuro";
 export const VIEW_PATHS: Record<ViewMode, string> = {
   hero: "~",
   library: "~/library",
+  catalog: "~/store",
+  downloads: "~/downloads",
   captures: "~/clips",
   settings: "~/settings",
 };
@@ -17,6 +19,8 @@ export const viewPath = (view: ViewMode): string =>
 export const VIEW_NAMES: Record<ViewMode, string> = {
   hero: "start",
   library: "library",
+  catalog: "store",
+  downloads: "downloads",
   captures: "clips",
   settings: "settings",
 };

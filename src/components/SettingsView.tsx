@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import type { UiDesign } from "../lib/uiDesign";
+import { DesignPicker } from "./DesignPicker";
 import { AnimatePresence, motion } from "framer-motion";
 import { open } from "@tauri-apps/plugin-dialog";
 import { LauncherDiagnosticsPanel } from "./LauncherDiagnosticsPanel";
@@ -54,9 +56,11 @@ import { UpdaterSettingsCard } from "./UpdaterSettingsCard";
 import { BoostPanel } from "./BoostPanel";
 import { AchievementsPanel } from "./AchievementsPanel";
 import { StreamableCard } from "./StreamableCard";
+import { isCustomColor } from "../lib/palette";
 import { PcGamesCard } from "./PcGamesCard";
 import { useWineRunners, WineRunnerSelect } from "./WineRunnerSelect";
 import { FpsTestCard } from "./FpsTestCard";
+import { Dlss5Card } from "./DlssPanel";
 import {
   ActivityKpiGrid,
   ActivityPerformanceGauge,
@@ -116,6 +120,35 @@ const DEFAULT_BOOST_SETTINGS: BoostSettings = {
   disable_game_dvr: false,
   disable_mouse_accel: false,
 };
+
+/** Any color: opens the system color picker, saves once the choice is made. */
+function CustomColorButton({ value, label, onPick }: { value: string | null; label: string; onPick: (hex: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    // "change" fires when the picker closes; "input" would fire on every drag.
+    const onChange = () => onPick(el.value);
+    el.addEventListener("change", onChange);
+    return () => el.removeEventListener("change", onChange);
+  }, [onPick]);
+  const on = value !== null;
+  return (
+    <label
+      className={`relative flex items-center gap-2.5 rounded-xl p-2 pr-3 text-xs font-semibold cursor-pointer transition ${
+        on ? "bg-white/15 ring-1 ring-white/70 text-white" : "bg-white/[0.05] text-white/70 hover:bg-white/10"
+      }`}
+    >
+      <span
+        className="h-7 w-7 flex-none rounded-lg"
+        style={{ background: value ?? "conic-gradient(#f87171, #fbbf24, #4ade80, #38bdf8, #a78bfa, #f472b6, #f87171)" }}
+      />
+      <span>{label}</span>
+      {on && <Check className="w-3.5 h-3.5 ml-auto" />}
+      <input ref={input} type="color" defaultValue={value ?? "#8b5cf6"} className="absolute inset-0 opacity-0 cursor-pointer" />
+    </label>
+  );
+}
 
 const PALETTES: { id: AccentPalette; label: string; sw: string[] }[] = [
   { id: "mono", label: "Mono", sw: ["#121212", "#ffffff", "#d4d4d8", "#71717a"] },
@@ -278,6 +311,8 @@ interface SettingsViewProps {
   onRescanSteam: () => void;
   onSettingsChanged: (settings: AppSettings) => void;
   onClose: () => void;
+  uiDesign?: UiDesign;
+  onChangeUiDesign?: (design: UiDesign) => void;
 }
 
 export function SettingsView({
@@ -302,6 +337,8 @@ export function SettingsView({
   onRemoveCustomGame,
   onRescanSteam,
   onSettingsChanged,
+  uiDesign = "modern",
+  onChangeUiDesign,
 }: SettingsViewProps) {
   useEffect(() => {
     dlog("mount", "SettingsView mounted");
@@ -1396,6 +1433,28 @@ export function SettingsView({
                       }
                     />
                   </div>
+
+                  <div className="border-t border-white/10 pt-4 flex items-start justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        {pick("Commandes vocales", "Voice commands", "Comandos de voz", "Sprachbefehle", "Polecenia głosowe")}
+                      </div>
+                      <div className="text-xs text-white/50 mt-0.5 max-w-xl">
+                        {pick(
+                          "Dites « Kuro clip », « Kuro capture d'écran », « Kuro marqueur » ou « Kuro lance Overwatch ». Reconnaissance de Windows, hors ligne : Kuro n'écoute que ses phrases et n'envoie aucun son.",
+                          "Say \"Kuro clip that\", \"Kuro screenshot\", \"Kuro bookmark\" or \"Kuro launch Overwatch\". Windows speech recognition, offline: Kuro only listens for its phrases and sends no audio.",
+                          "Di «Kuro clip that», «Kuro screenshot» o «Kuro launch Overwatch». Reconocimiento de Windows, sin conexión.",
+                          "Sag „Kuro clip that“, „Kuro screenshot“ oder „Kuro launch Overwatch“. Windows-Spracherkennung, offline.",
+                          "Powiedz „Kuro clip that”, „Kuro screenshot” lub „Kuro launch Overwatch”. Rozpoznawanie mowy Windows, offline."
+                        )}
+                      </div>
+                    </div>
+                    <CorbelSwitch
+                      on={settings.capture.voice_commands ?? false}
+                      label={pick("Commandes vocales", "Voice commands", "Comandos de voz", "Sprachbefehle", "Polecenia głosowe")}
+                      onChange={(v) => void applyCapturePatch({ voice_commands: v })}
+                    />
+                  </div>
                 </div>
 
                 {/* Medal-inspired Auto-Clip Engine */}
@@ -1408,6 +1467,17 @@ export function SettingsView({
                       "Intelligente Auto-Aufnahme (Medal-Stil)"
                     )}
                   </div>
+                  {(settings.update_channel ?? "stable") !== "dev" && (
+                    <div className="rounded-xl bg-amber-400/10 px-4 py-3 text-xs text-amber-200/90">
+                      {pick(
+                        "Les auto-clips sont en test : ils ne fonctionnent que sur le canal Dev (Paramètres → Mises à jour). Le replay et les clips manuels marchent partout.",
+                        "Auto-clips are being tested: they only run on the Dev channel (Settings → Updates). Replay and manual clips work everywhere.",
+                        "Los auto-clips están en pruebas: solo funcionan en el canal Dev (Ajustes → Actualizaciones). La repetición y los clips manuales funcionan siempre.",
+                        "Auto-Clips sind in der Testphase: nur im Dev-Kanal aktiv (Einstellungen → Updates). Replay und manuelle Clips funktionieren immer.",
+                        "Auto-klipy są w fazie testów: działają tylko na kanale Dev (Ustawienia → Aktualizacje). Replay i ręczne klipy działają zawsze."
+                      )}
+                    </div>
+                  )}
 
 
                   <div className="flex items-center justify-between gap-4">
@@ -1633,6 +1703,79 @@ export function SettingsView({
                     />
                   </div>
 
+                  <div className="border-t border-white/10 pt-4 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        {pick("Auto-Clip Fortnite (rediffusions)", "Fortnite Auto-Clip (replays)", "Auto-Clip Fortnite (repeticiones)", "Fortnite Auto-Clip (Wiederholungen)", "Auto-Clip Fortnite (powtórki)")}
+                      </div>
+                      <div className="text-xs text-white/50 mt-0.5 max-w-xl">
+                        {pick(
+                          "Comme Medal : Kuro garde toute la partie, puis lit la rediffusion à la fin pour découper Double Kill, Triple Kill, Multi Kill et tirs à longue distance. Activez « Enregistrer les rediffusions » dans Fortnite (Paramètres › Jeu).",
+                          "Like Medal: Kuro keeps the whole match, then reads the replay at the end to cut Double Kills, Triple Kills, Multi Kills and long shots. Turn on \"Record Replays\" in Fortnite (Settings › Game).",
+                          "Como Medal: Kuro guarda la partida y lee la repetición al final. Activa «Grabar repeticiones» en Fortnite.",
+                          "Wie Medal: Kuro behält das ganze Match und liest am Ende die Wiederholung. Aktiviere „Wiederholungen aufnehmen“ in Fortnite.",
+                          "Jak Medal: Kuro zachowuje cały mecz i czyta powtórkę na końcu. Włącz „Nagrywaj powtórki” w Fortnite."
+                        )}
+                      </div>
+                    </div>
+                    <CorbelSwitch
+                      on={settings.capture.auto_clip_fortnite ?? true}
+                      label="Auto-Clip Fortnite"
+                      onChange={(v) => void applyCapturePatch({ auto_clip_fortnite: v })}
+                    />
+                  </div>
+
+                  <div className="border-t border-white/10 pt-4 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        {pick("Kills minimum pour un clip (Valorant, CS2)", "Kills needed for a clip (Valorant, CS2)", "Kills mínimos por clip (Valorant, CS2)", "Kills für einen Clip (Valorant, CS2)", "Zabójstwa potrzebne do klipu (Valorant, CS2)")}
+                      </div>
+                      <div className="text-xs text-white/50 mt-0.5 max-w-xl">
+                        {pick(
+                          "Kills dans un même round. Medal clippe à partir de 3K ; un clip par round, enregistré à la fin du round (un 3K qui devient ACE = un seul clip ACE).",
+                          "Kills in one round. Medal clips from 3K; one clip per round, saved when the round ends (a 3K that becomes an ACE = one ACE clip).",
+                          "Kills en una misma ronda. Medal empieza en 3K; un clip por ronda.",
+                          "Kills in einer Runde. Medal clippt ab 3K; ein Clip pro Runde.",
+                          "Zabójstwa w jednej rundzie. Medal od 3K; jeden klip na rundę."
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex h-9 rounded-full bg-zinc-900 p-1">
+                      {[2, 3, 4].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => void applyCapturePatch({ valorant_min_kills: n })}
+                          className={`px-3.5 rounded-full text-xs font-semibold transition-colors ${(settings.capture.valorant_min_kills ?? 2) === n ? "bg-white text-zinc-950" : "text-white/60 hover:text-white"}`}
+                        >
+                          {n}K
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-white/10 pt-4 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        {pick("Clipper aussi les kills seuls", "Also clip single kills", "Clipear también kills sueltos", "Auch einzelne Kills clippen", "Klipuj też pojedyncze zabójstwa")}
+                      </div>
+                      <div className="text-xs text-white/50 mt-0.5 max-w-xl">
+                        {pick(
+                          "Désactivé par défaut, comme Medal : sinon chaque kill fait un clip. Les kills spéciaux (couteau, Zeus, One Tap, longue distance) sont toujours clippés.",
+                          "Off by default, like Medal: otherwise every kill makes a clip. Special kills (knife, Zeus, one tap, long shots) are always clipped.",
+                          "Desactivado por defecto, como Medal.",
+                          "Standardmäßig aus, wie bei Medal.",
+                          "Domyślnie wyłączone, jak w Medal."
+                        )}
+                      </div>
+                    </div>
+                    <CorbelSwitch
+                      on={settings.capture.auto_clip_single_kills ?? false}
+                      label={pick("Kills seuls", "Single kills", "Kills sueltos", "Einzelne Kills", "Pojedyncze zabójstwa")}
+                      onChange={(v) => void applyCapturePatch({ auto_clip_single_kills: v })}
+                    />
+                  </div>
+
                   <div className="border-t border-white/10 pt-4 flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <div className="text-sm font-semibold text-white">
@@ -1693,6 +1836,7 @@ export function SettingsView({
                 onRefreshBoostStatus={onRefreshBoostStatus}
               />
               <FpsTestCard />
+              <Dlss5Card />
               </>
             )}
 
@@ -1889,6 +2033,7 @@ export function SettingsView({
 
             {tab === "appearance" && (
               <div className="flex flex-col gap-5 pb-6">
+                {onChangeUiDesign && <DesignPicker value={uiDesign} onChange={onChangeUiDesign} />}
                 {/* Palette & Visual Atmosphere */}
                 <div className="rounded-2xl bg-white/[0.05] p-5 flex flex-col gap-5">
                   <div className="text-xs font-medium text-white/45 uppercase tracking-wider">
@@ -1920,7 +2065,7 @@ export function SettingsView({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                       {PALETTES.map((p) => {
                         const on = (settings.accent_palette ?? "mono") === p.id;
                         return (
@@ -1946,6 +2091,11 @@ export function SettingsView({
                           </button>
                         );
                       })}
+                      <CustomColorButton
+                        value={isCustomColor(settings.accent_palette ?? "") ? settings.accent_palette : null}
+                        label={pick("Personnalisée", "Custom", "Personalizado", "Eigene", "Własny")}
+                        onPick={(hex) => void onUpdatePreferences({ accent_palette: hex as AccentPalette })}
+                      />
                     </div>
                   </div>
 
@@ -2320,6 +2470,42 @@ export function SettingsView({
                       )}
                       onChange={(next) =>
                         void onUpdatePreferences({ minimize_on_launch: next })
+                      }
+                    />
+                  </div>
+
+                  <div className="border-t border-white/10 pt-4 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        {pick(
+                          "Continuer en arrière-plan à la fermeture",
+                          "Keep running in the background when closed",
+                          "Seguir en segundo plano al cerrar",
+                          "Beim Schließen im Hintergrund weiterlaufen",
+                          "Działaj w tle po zamknięciu"
+                        )}
+                      </div>
+                      <div className="text-xs text-white/50 mt-0.5">
+                        {pick(
+                          "La croix range Kuro près de l'horloge : clips, boost et téléchargements continuent. Clic droit sur l'icône pour quitter.",
+                          "The close button tucks Kuro next to the clock: clips, boost and downloads keep going. Right-click the icon to quit.",
+                          "La X deja Kuro junto al reloj: clips, boost y descargas siguen. Clic derecho en el icono para salir.",
+                          "Das X legt Kuro neben die Uhr: Clips, Boost und Downloads laufen weiter. Rechtsklick auf das Symbol zum Beenden.",
+                          "X chowa Kuro obok zegara: klipy, boost i pobieranie działają dalej. Prawy klik na ikonie, aby wyjść."
+                        )}
+                      </div>
+                    </div>
+                    <CorbelSwitch
+                      on={settings.close_to_tray ?? true}
+                      label={pick(
+                        "Arrière-plan",
+                        "Background",
+                        "Segundo plano",
+                        "Hintergrund",
+                        "W tle"
+                      )}
+                      onChange={(next) =>
+                        void onUpdatePreferences({ close_to_tray: next })
                       }
                     />
                   </div>

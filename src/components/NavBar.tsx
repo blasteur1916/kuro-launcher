@@ -13,19 +13,24 @@ export function NavBar({
   onLogoTap,
   logoGlitch = false,
   pluginTabs = [],
+  activeDownloads = 0,
 }: {
   activeView: ViewMode;
   onSelectView: (view: ViewMode) => void;
   onLogoTap?: () => void;
   logoGlitch?: boolean;
   pluginTabs?: { view: ViewMode; label: string }[];
+  /** Downloads in progress, shown as a badge. */
+  activeDownloads?: number;
 }) {
   const { pick } = useI18n();
   const items: { id: ViewMode; label: string }[] = [
     { id: "hero", label: pick("Accueil", "Home", "Inicio", "Start", "Start") },
     { id: "library", label: pick("Bibliothèque", "Library", "Biblioteca", "Bibliothek", "Biblioteka") },
+    { id: "catalog", label: pick("Catalogue", "Store", "Catálogo", "Katalog", "Katalog") },
     // Always shown: saved clips stay viewable even when recording isn't available here
     { id: "captures", label: pick("Clips", "Clips", "Clips", "Clips", "Klipy") },
+    { id: "downloads", label: pick("Téléchargements", "Downloads", "Descargas", "Downloads", "Pobieranie") },
     ...pluginTabs.map((t) => ({ id: t.view, label: t.label })),
     { id: "settings", label: pick("Paramètres", "Settings", "Ajustes", "Einstellungen", "Ustawienia") },
   ];
@@ -65,6 +70,11 @@ export function NavBar({
                 />
               )}
               <span className="relative">{item.label}</span>
+              {item.id === "downloads" && activeDownloads > 0 && (
+                <span className="relative ml-1.5 inline-flex min-w-4 h-4 px-1 items-center justify-center rounded-full bg-white text-zinc-950 text-[10px] font-bold align-middle">
+                  {activeDownloads}
+                </span>
+              )}
             </button>
           );
         })}
