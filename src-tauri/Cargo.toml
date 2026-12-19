@@ -33,6 +33,9 @@ sha2 = "0.10"
 aes = "0.8"
 
 [target.'cfg(windows)'.dependencies]
+# Same versions as wry's: lowers the WebView2 memory target while a game runs.
+webview2-com = "0.39"
+windows-core = "0.62"
 winreg = "0.55"
 windows = { version = "0.58", features = ["Foundation", "Foundation_Collections", "Graphics_Imaging", "Globalization", "Media_Ocr", "Media_SpeechRecognition", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 

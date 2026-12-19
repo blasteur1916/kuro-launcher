@@ -7,8 +7,78 @@
 //!   report the Wine loader as their executable; the game path only shows up
 //!   in the command line (often as `Z:\home\...`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+/// One process of the shared table: what the hot paths need.
+pub struct ProcLite {
+    pub pid: u32,
+    /// Lowercase process name (e.g. "valorant-win64-shipping.exe").
+    pub name: String,
+    pub exe: Option<PathBuf>,
+    /// Seconds since the epoch: with the pid, tells a reused pid apart.
+    pub start_time: u64,
+}
+
+struct Table {
+    sys: System,
+    refreshed: Option<Instant>,
+    /// Command lines and working folders are being read too (first caller
+    /// that needs them turns it on; then only new processes are read).
+    with_cmd: bool,
+    lite: Option<Arc<Vec<ProcLite>>>,
+    snapshot: Option<Arc<ProcSnapshot>>,
+}
+
+static TABLE: Mutex<Option<Table>> = Mutex::new(None);
+/// The UI (every few seconds) and the watcher (every 5 s) share one refresh.
+const FRESH: Duration = Duration::from_millis(1500);
+
+/// Refreshes the shared table when stale. Kept between calls, so a process's
+/// exe / command line / cwd (fixed for its lifetime) is read only once, when
+/// it appears, instead of for every process on every scan.
+fn refreshed(need_cmd: bool) -> std::sync::MutexGuard<'static, Option<Table>> {
+    let mut guard = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = guard.get_or_insert_with(|| Table { sys: System::new(), refreshed: None, with_cmd: false, lite: None, snapshot: None });
+    let cmd_missing = need_cmd && !t.with_cmd;
+    if cmd_missing || t.refreshed.is_none_or(|at| at.elapsed() >= FRESH) {
+        t.with_cmd |= need_cmd;
+        let mut kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet);
+        if t.with_cmd {
+            kind = kind.with_cmd(UpdateKind::OnlyIfNotSet).with_cwd(UpdateKind::OnlyIfNotSet);
+        }
+        t.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+        t.refreshed = Some(Instant::now());
+        t.lite = None;
+        t.snapshot = None;
+    }
+    guard
+}
+
+/// Every running process (name, exe), at most 1.5 s old.
+pub fn processes() -> Arc<Vec<ProcLite>> {
+    let mut guard = refreshed(false);
+    let t = guard.as_mut().expect("table");
+    if let Some(lite) = &t.lite {
+        return Arc::clone(lite);
+    }
+    let lite = Arc::new(
+        t.sys
+            .processes()
+            .iter()
+            .map(|(pid, p)| ProcLite {
+                pid: pid.as_u32(),
+                name: p.name().to_string_lossy().to_ascii_lowercase(),
+                exe: p.exe().map(Path::to_path_buf),
+                start_time: p.start_time(),
+            })
+            .collect(),
+    );
+    t.lite = Some(Arc::clone(&lite));
+    lite
+}
 
 /// Normalizes a path for loose comparison across `/` and `\` separators,
 /// Wine drive prefixes (`Z:`) and case.
@@ -62,17 +132,20 @@ pub struct ProcSnapshot {
 }
 
 impl ProcSnapshot {
-    /// Reads every process with its command line and working directory.
-    pub fn capture() -> Self {
-        let mut sys = System::new();
-        sys.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing()
-                .with_exe(UpdateKind::OnlyIfNotSet)
-                .with_cmd(UpdateKind::OnlyIfNotSet)
-                .with_cwd(UpdateKind::OnlyIfNotSet),
-        );
+    /// Every process with its command line and working directory (shared,
+    /// at most 1.5 s old).
+    pub fn capture() -> Arc<Self> {
+        let mut guard = refreshed(true);
+        let t = guard.as_mut().expect("table");
+        if let Some(snap) = &t.snapshot {
+            return Arc::clone(snap);
+        }
+        let snap = Arc::new(Self::from_system(&t.sys));
+        t.snapshot = Some(Arc::clone(&snap));
+        snap
+    }
+
+    fn from_system(sys: &System) -> Self {
         let own_pid = std::process::id();
         let mut entries = Vec::new();
         for (pid, p) in sys.processes() {

@@ -42,6 +42,7 @@ mod valorant;
 mod vdf;
 mod voice;
 mod watcher;
+mod webview_mem;
 
 use commands::{
     add_custom_game, add_timeline_bookmark, apply_boost_preset, apply_windows_gaming_baseline,
@@ -133,6 +134,12 @@ pub fn run() {
         .on_window_event(|window, event| {
             use tauri::Manager;
             // Closing the window hides it: Kuro keeps running in the tray.
+            // Back in front: the web view gets its full memory back.
+            if let tauri::WindowEvent::Focused(true) = event {
+                if window.label() == "main" {
+                    webview_mem::set_low_memory(window.app_handle(), false);
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" && storage::load_settings(window.app_handle()).close_to_tray {
                     api.prevent_close();

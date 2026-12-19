@@ -747,6 +747,10 @@ const IGNORED_UTILITY_APPIDS: &[&str] = &[
     "1391110", // Steam Linux Runtime
 ];
 
+/// Per process (pid, start time): its Wine/Proton exe and Steam app id hints.
+type ProcHints = HashMap<(u32, u64), (Option<PathBuf>, Option<String>)>;
+static PROC_HINTS: std::sync::LazyLock<Mutex<ProcHints>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
 pub fn collect_running_games_and_pids(app: &AppHandle) -> (Vec<String>, Vec<u32>) {
     let settings = load_settings(app);
     let library = library_snapshot(&settings.enabled_plugins, false);
@@ -765,12 +769,7 @@ pub fn collect_running_games_and_pids(app: &AppHandle) -> (Vec<String>, Vec<u32>
         }
     }
 
-    let mut sys = System::new();
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
-    );
+    let procs = crate::proc_scan::processes();
 
     let steam_dirs: Vec<(String, String)> = steam_games
         .iter()
@@ -847,16 +846,24 @@ pub fn collect_running_games_and_pids(app: &AppHandle) -> (Vec<String>, Vec<u32>
 
     let steam_ids: HashSet<&str> = steam_games.iter().map(|g| g.id.as_str()).collect();
     let mut proc_entries: Vec<(u32, PathBuf)> = Vec::new();
-    for (pid, proc_info) in sys.processes() {
-        let pid_u32 = pid.as_u32();
-        if let Some(exe) = proc_info.exe() {
-            proc_entries.push((pid_u32, exe.to_path_buf()));
+    // Linux: what a process's /proc entries say never changes while it runs:
+    // read once per process, not for every process on every scan.
+    let mut hints = PROC_HINTS.lock().unwrap_or_else(|e| e.into_inner());
+    hints.retain(|key, _| procs.iter().any(|p| (p.pid, p.start_time) == *key));
+    for proc_info in procs.iter() {
+        let pid_u32 = proc_info.pid;
+        if let Some(exe) = &proc_info.exe {
+            proc_entries.push((pid_u32, exe.clone()));
         }
         // Linux: Proton/Wine games run under a wine preloader; recover the real .exe and Steam app id
-        if let Some(hint) = crate::platform::wine_exe_hint(pid_u32) {
+        let (wine_hint, steam_app) = hints
+            .entry((pid_u32, proc_info.start_time))
+            .or_insert_with(|| (crate::platform::wine_exe_hint(pid_u32), crate::platform::steam_app_id_of(pid_u32)))
+            .clone();
+        if let Some(hint) = wine_hint {
             proc_entries.push((pid_u32, hint));
         }
-        if let Some(app_id) = crate::platform::steam_app_id_of(pid_u32) {
+        if let Some(app_id) = steam_app {
             if !IGNORED_UTILITY_APPIDS.contains(&app_id.as_str()) && steam_ids.contains(app_id.as_str()) {
                 running_ids.insert(app_id);
                 matched_pids.insert(pid_u32);

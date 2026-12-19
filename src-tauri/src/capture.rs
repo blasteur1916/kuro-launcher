@@ -365,7 +365,22 @@ fn video_input_args(fps: &str, draw_mouse: &str) -> Vec<String> {
         args.extend(["-i".into(), source]);
         return args;
     }
-    #[cfg(not(target_os = "linux"))]
+    // macOS: the main display through AVFoundation (gdigrab is Windows-only).
+    #[cfg(target_os = "macos")]
+    {
+        let mut args: Vec<String> = vec!["-f".into(), "avfoundation".into()];
+        args.extend(input_queue_args("256"));
+        args.extend([
+            "-framerate".into(),
+            fps.into(),
+            "-capture_cursor".into(),
+            draw_mouse.into(),
+            "-i".into(),
+            "Capture screen 0:none".into(),
+        ]);
+        args
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let mut args: Vec<String> = vec!["-f".into(), "gdigrab".into()];
         args.extend(input_queue_args("256"));
@@ -734,6 +749,15 @@ fn encoder_candidates_for_codec(codec: &str, cq: &str) -> Vec<(&'static str, &'s
         }
         list.push(vaapi("VAAPI", "h264_vaapi"));
     }
+    // macOS: Apple's hardware encoder (VideoToolbox), real-time mode.
+    #[cfg(target_os = "macos")]
+    {
+        let vt = |label: &'static str, enc: &str| (label, "videotoolbox", vec!["-c:v".into(), enc.into(), "-realtime".into(), "1".into(), "-b:v".into(), "12M".into()]);
+        if codec == "hevc" {
+            list.push(vt("HEVC VideoToolbox", "hevc_videotoolbox"));
+        }
+        list.push(vt("VideoToolbox", "h264_videotoolbox"));
+    }
     list.push((
         "x264",
         "x264",
@@ -939,18 +963,29 @@ fn build_video_pipelines(
                 args.extend(["-vaapi_device".into(), device]);
                 upload = ",hwupload";
             }
-            args.extend(video_input_args(&fps_str, draw_mouse));
+            // Software x264 at full size and frame rate takes the CPU a game
+            // needs: kept light like on Windows (30 fps, at most 720p, 2 threads).
+            let light = *family == "x264";
+            let input_fps = if light { fps_str.parse::<u32>().unwrap_or(30).min(30).to_string() } else { fps_str.clone() };
+            args.extend(video_input_args(&input_fps, draw_mouse));
             let (inputs, mut fc_parts, maps) = audio_graph(1, sys, mic, mic_ns);
             args.extend(inputs);
             let pix = if matches!(*family, "qsv" | "vaapi") { "nv12" } else { "yuv420p" };
-            let scale = scale_opt.map(|sc| format!("{sc},")).unwrap_or_default();
+            let scale = if light {
+                "scale=-2:'min(720,ih)',".to_string()
+            } else {
+                scale_opt.map(|sc| format!("{sc},")).unwrap_or_default()
+            };
             fc_parts.insert(0, format!("[0:v]{scale}format={pix}{upload},setpts=PTS-STARTPTS[vout]"));
             args.extend(["-filter_complex".into(), fc_parts.join(";")]);
             args.extend(["-map".into(), "[vout]".into()]);
             args.extend(maps);
             args.extend(enc_args.iter().cloned());
+            if light {
+                args.extend(["-threads".into(), "2".into()]);
+            }
             list.push(PipelineSpec {
-                label: (*enc_label).to_string(),
+                label: if light { "x264 light".to_string() } else { (*enc_label).to_string() },
                 has_audio,
                 has_mic,
                 args,

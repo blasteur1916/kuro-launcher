@@ -145,22 +145,13 @@ fn try_claim_cooldown(guard: &CooldownGuard, cooldown_secs: u64) -> bool {
 }
 
 pub fn detect_active_external_game() -> Option<String> {
-    let mut sys = System::new();
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
-    );
-
-    for proc_info in sys.processes().values() {
-        let pname = proc_info.name().to_string_lossy().to_ascii_lowercase();
-        for (exe_name, friendly) in KNOWN_EXTERNAL_GAMES {
-            if pname == *exe_name {
-                return Some((*friendly).to_string());
-            }
-        }
-    }
-    None
+    let procs = crate::proc_scan::processes();
+    procs.iter().find_map(|p| {
+        KNOWN_EXTERNAL_GAMES
+            .iter()
+            .find(|(exe_name, _)| p.name == *exe_name)
+            .map(|(_, friendly)| (*friendly).to_string())
+    })
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
@@ -1959,6 +1950,7 @@ pub fn start_background_watcher(app: AppHandle) {
                     // The real-time loop re-boosts on its own if another fullscreen game is up.
                     let _ = optimizer::restore_after_game();
                     optimizer::set_launcher_in_background(false);
+                    crate::webview_mem::set_low_memory(&app, false);
                     was_game_running = false;
                     // Games without a match API: the session ends when the game closes.
                     if let (Some(game), Some(started)) = (session_game.take(), session_started.take()) {
@@ -1987,6 +1979,7 @@ pub fn start_background_watcher(app: AppHandle) {
             }
             if !was_game_running {
                 optimizer::set_launcher_in_background(true);
+                crate::webview_mem::set_low_memory(&app, true);
             }
             was_game_running = true;
 
