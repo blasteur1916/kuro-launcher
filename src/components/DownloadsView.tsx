@@ -79,7 +79,8 @@ export function DownloadsView({
           );
           if (done.length) setFinished((f) => [...done, ...f].slice(0, 10));
           previous.current = new Map(list.map((d) => [d.id, d]));
-          setItems(list);
+          // Unchanged (nothing downloading): no re-render of the page.
+          setItems((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
         })
         .catch(() => alive && setItems([]));
     tick();

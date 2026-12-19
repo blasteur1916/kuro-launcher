@@ -47,6 +47,9 @@ import { syncLauncher, syncPlugins, usePluginRegistry } from "./plugins/host";
 import { PluginTabView } from "./plugins/PluginTabView";
 
 /** `--accent` (r g b) per palette: the colour of selected pills, tabs and chips. */
+/** Polled data that didn't change keeps its old object: no re-render. */
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 const ACCENT_RGB: Record<string, string> = {
   mono: "255 255 255",
   ocean: "86 163 217",
@@ -300,7 +303,9 @@ export default function App() {
   const loadRunningGames = useCallback(async () => {
     try {
       const ids = await api.getRunningGames();
-      setRunningGameIds(new Set(ids));
+      // Same games as before (nearly every poll): keep the same Set, so the
+      // whole app doesn't re-render every few seconds for nothing.
+      setRunningGameIds((prev) => (prev.size === ids.length && ids.every((id) => prev.has(id)) ? prev : new Set(ids)));
     } catch {
       // Ignore transient process polling errors
     }
@@ -309,7 +314,7 @@ export default function App() {
   const loadSocial = useCallback(async () => {
     try {
       const data = await api.getSteamSocial();
-      setSocial(data);
+      setSocial((prev) => (sameJson(prev, data) ? prev : data));
     } catch {
       // Silently ignore network issues; local info remains available
     }
@@ -434,8 +439,26 @@ export default function App() {
       }
     });
 
+    // Every minute while a game runs: only the play times changed. Refreshed
+    // quietly (no full rescan, no spinner), and not at all while Kuro is
+    // hidden behind the game: once, when it shows again.
+    let playtimeStale = false;
+    const refreshPlaytime = () => {
+      playtimeStale = false;
+      void Promise.all([api.getGames(), api.getPlaytimeAnalytics()])
+        .then(([fetchedGames, fetchedAnalytics]) => {
+          setGames((prev) => (sameJson(prev, fetchedGames) ? prev : fetchedGames));
+          setAnalytics((prev) => (sameJson(prev, fetchedAnalytics) ? prev : fetchedAnalytics));
+        })
+        .catch(() => {});
+    };
+    const onVisibleAgain = () => {
+      if (!document.hidden && playtimeStale) refreshPlaytime();
+    };
+    document.addEventListener("visibilitychange", onVisibleAgain);
     const unlistenPlaytime = listen("playtime-updated", () => {
-      void loadLibrary();
+      if (document.hidden) playtimeStale = true;
+      else refreshPlaytime();
     });
     // A game was installed or removed in a launcher while Kuro is open.
     const unlistenLibrary = listen("library-changed", () => {
@@ -486,6 +509,7 @@ export default function App() {
       void unlistenDeleted.then((fn) => fn());
       void unlistenNotice.then((fn) => fn());
       void unlistenPlaytime.then((fn) => fn());
+      document.removeEventListener("visibilitychange", onVisibleAgain);
       void unlistenLibrary.then((fn) => fn());
       void unlistenReplay.then((fn) => fn());
       void unlistenCaptureSettings.then((fn) => fn());
@@ -527,7 +551,7 @@ export default function App() {
         .getReplayStatus()
         .then((st) => {
           dlog("captures", "status poll", { active: st.active, buffered: st.buffered_secs, event: st.last_event });
-          setReplayStatus(st);
+          setReplayStatus((prev) => (sameJson(prev, st) ? prev : st));
         })
         .catch((e) => dlog("captures", "status poll failed", e));
     };

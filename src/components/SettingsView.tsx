@@ -395,7 +395,10 @@ export function SettingsView({
   useEffect(() => {
     if (tab !== "boost") return;
     const sync = () => {
-      void api.getBoostStatus().then(setBoostStatus).catch(() => {});
+      void api
+        .getBoostStatus()
+        .then((st) => setBoostStatus((prev) => (JSON.stringify(prev) === JSON.stringify(st) ? prev : st)))
+        .catch(() => {});
     };
     sync();
     const id = setInterval(() => {
