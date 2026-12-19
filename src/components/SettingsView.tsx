@@ -705,6 +705,30 @@ export function SettingsView({
                   />
                 </div>
 
+                {platform?.os === "windows" && (
+                  <div className="rounded-2xl bg-white/[0.05] p-5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        {pick("Clipper uniquement le jeu", "Clip the game only", "Clipear solo el juego", "Nur das Spiel clippen", "Klipuj tylko grę")}
+                      </div>
+                      <div className="text-xs text-white/50 mt-0.5 max-w-xl">
+                        {pick(
+                          "Les moments où une autre fenêtre était au premier plan (Alt+Tab vers le navigateur, Discord…) sont retirés du clip, qui remonte plus loin pour garder sa durée de jeu.",
+                          "Moments when another window was in front (alt-tab to the browser, Discord…) are cut from the clip, which reaches further back to keep its length of gameplay.",
+                          "Los momentos en que otra ventana estaba delante (Alt+Tab al navegador, Discord…) se quitan del clip.",
+                          "Momente, in denen ein anderes Fenster vorne war (Alt+Tab zum Browser, Discord…), werden aus dem Clip entfernt.",
+                          "Chwile, gdy na wierzchu było inne okno (Alt+Tab do przeglądarki, Discorda…), są wycinane z klipu."
+                        )}
+                      </div>
+                    </div>
+                    <CorbelSwitch
+                      on={settings.capture.clip_game_only ?? false}
+                      label={pick("Uniquement le jeu", "Game only", "Solo el juego", "Nur Spiel", "Tylko gra")}
+                      onChange={(v) => void applyCapturePatch({ clip_game_only: v })}
+                    />
+                  </div>
+                )}
+
                 <CaptureRepairCard />
 
                 {/* Global Hotkeys */}

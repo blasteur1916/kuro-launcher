@@ -133,6 +133,7 @@ export interface CaptureSettings {
   voice_commands?: boolean;
   auto_clip_fortnite?: boolean;
   auto_clip_single_kills?: boolean;
+  clip_game_only?: boolean;
   valorant_min_kills?: number;
   custom_captures_dir: string;
   audio_device: string;

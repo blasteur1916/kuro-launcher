@@ -182,6 +182,10 @@ pub struct CaptureSettings {
     /// Also clip single eliminations / kills (Medal skips them by default).
     #[serde(default)]
     pub auto_clip_single_kills: bool,
+    /// Clips leave out what was recorded while another window was in front
+    /// (alt-tab): only the game is kept (Windows).
+    #[serde(default)]
+    pub clip_game_only: bool,
     /// VALORANT: kills in one round needed for a clip (2 = Double Kill, 3 = 3K like Medal).
     #[serde(default = "default_min_round_kills")]
     pub valorant_min_kills: u32,
@@ -232,6 +236,7 @@ impl Default for CaptureSettings {
             voice_commands: false,
             auto_clip_fortnite: true,
             auto_clip_single_kills: false,
+            clip_game_only: false,
             valorant_min_kills: default_min_round_kills(),
             cs2_auto_enabled_once: true,
             custom_captures_dir: String::new(),

@@ -9,6 +9,7 @@ mod discord_rpc;
 mod dlss;
 mod downloads;
 mod epic_local;
+mod focus_log;
 mod game_scan;
 mod fortnite;
 mod gamepad;
@@ -87,6 +88,7 @@ pub fn run() {
             let _ = capture::sync_global_shortcuts(&handle, &settings.capture);
             gamepad::apply_settings(settings.gamepad_enabled, settings.gamepad_home_shortcut);
             gamepad::start_gamepad_thread(handle.clone());
+            focus_log::start();
             if let Err(e) = tray::init(&handle) {
                 eprintln!("tray icon unavailable: {e}");
             }

@@ -1368,8 +1368,23 @@ pub fn save_replay_clip_with_meta(
     let partial = (newest_in_progress && partial_secs >= 0.5).then_some(partial_secs);
 
     let take = keep_segments + usize::from(partial.is_some());
+    // "Clip the game only": what was recorded while the player was in another
+    // window is left out, and the clip reaches further back to keep its length.
+    let game_only = if cap_cfg.clip_game_only {
+        crate::focus_log::game_only_segments(&segments, take, Duration::from_secs(SEGMENT_SECS as u64))
+    } else {
+        None
+    };
+    // The segment still being written was left out: no partial tail then.
+    let partial = match &game_only {
+        Some(kept) if kept.last().map(|k| &k.1) != segments.last().map(|s| &s.1) => None,
+        _ => partial,
+    };
     let start_idx = segments.len().saturating_sub(take);
-    let chosen = &segments[start_idx..];
+    let chosen: &[(SystemTime, PathBuf)] = match &game_only {
+        Some(kept) => kept,
+        None => &segments[start_idx..],
+    };
 
     let full_count = chosen.len() - usize::from(partial.is_some());
     let clip_span_secs = full_count as f64 * SEGMENT_SECS as f64 + partial.unwrap_or(0.0);
@@ -1380,6 +1395,23 @@ pub fn save_replay_clip_with_meta(
     let clip_start_sys = now_sys
         .checked_sub(Duration::from_secs_f64(clip_span_secs))
         .unwrap_or(UNIX_EPOCH);
+    // With parts left out, a moment's place in the clip: (recorded from, to,
+    // where that piece starts in the clip) for each kept segment.
+    let pieces: Option<Vec<(SystemTime, SystemTime, f64)>> = game_only.as_ref().map(|_| {
+        let mut base = 0.0;
+        chosen
+            .iter()
+            .enumerate()
+            .map(|(i, (end, _))| {
+                let is_partial = partial.is_some() && i + 1 == chosen.len();
+                let (len, end) = if is_partial { (partial.unwrap_or(0.0), now_sys) } else { (SEGMENT_SECS as f64, *end) };
+                let start = end.checked_sub(Duration::from_secs_f64(len)).unwrap_or(UNIX_EPOCH);
+                let piece = (start, end, base);
+                base += len;
+                piece
+            })
+            .collect()
+    });
 
     let ts = now_unix();
     let seq = FILE_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -1440,7 +1472,13 @@ pub fn save_replay_clip_with_meta(
                     .bookmarks
                     .iter()
                     .filter_map(|bm| {
-                        let offset = bm.recorded_at.duration_since(clip_start_sys).ok()?.as_secs_f64();
+                        let offset = match &pieces {
+                            Some(pieces) => {
+                                let (start, _, base) = pieces.iter().find(|(a, b, _)| bm.recorded_at >= *a && bm.recorded_at <= *b)?;
+                                base + bm.recorded_at.duration_since(*start).ok()?.as_secs_f64()
+                            }
+                            None => bm.recorded_at.duration_since(clip_start_sys).ok()?.as_secs_f64(),
+                        };
                         if offset >= 0.0 && offset <= clip_span_secs + 1.0 {
                             Some(ClipMarker {
                                 time_sec: offset.min(clip_span_secs.max(1.0)),

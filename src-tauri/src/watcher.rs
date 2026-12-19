@@ -1976,6 +1976,7 @@ pub fn start_background_watcher(app: AppHandle) {
                     audio_retries = 0;
                 }
                 set_active_game_telemetry(None);
+                crate::focus_log::clear();
                 *PROBE_TARGET.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 crate::discord_rpc::sync_discord_presence(
                     true,
@@ -2157,6 +2158,13 @@ pub fn start_background_watcher(app: AppHandle) {
                 .map(|c| c.exe_path.clone())
                 .collect();
             let game_focused = is_game_in_foreground(&cached_games, &custom_exes);
+            // "Clip the game only": the game's processes, to tell it apart from
+            // other windows (the one in front now, when it is the game).
+            crate::focus_log::add_game_pids(running_pids.iter().copied());
+            #[cfg(target_os = "windows")]
+            if game_focused {
+                crate::focus_log::add_game_pids(crate::focus_log::front_pid());
+            }
 
             // 3. Universal Steam Achievement Auto-Clipper (foreground + mid-session >= 20s only)
             if settings.capture.auto_clip_achievements && game_focused && !running_ids.is_empty() {
