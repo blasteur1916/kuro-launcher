@@ -12,7 +12,7 @@ import type { KuroPluginContext } from "../types";
  * from SteamGridDB, an image URL or a local file, and to reset it again.
  */
 
-type Kind = "cover" | "hero";
+type Kind = "cover" | "hero" | "logo";
 
 interface SgdbResponse<T> {
   success: boolean;
@@ -37,6 +37,7 @@ interface SgdbImage {
 const KEY_URL = "https://www.steamgriddb.com/profile/preferences/api";
 const COVER_QUERY = "dimensions=600x900,342x482,660x930&types=static&nsfw=false&humor=false";
 const HERO_QUERY = "types=static&nsfw=false&humor=false";
+const LOGO_QUERY = "types=static&nsfw=false&humor=false";
 
 // Path → response, for the session: switching games back and forth costs nothing.
 const cache = new Map<string, Promise<unknown>>();
@@ -68,6 +69,8 @@ async function findMatches(key: string, game: Game): Promise<SgdbGame[]> {
 
 export function activate(kuro: KuroPluginContext) {
   const readKey = () => kuro.storage.get<string>("apiKey", "");
+  const setImage = (game: Game, kind: Kind, url: string) =>
+    kind === "cover" ? kuro.launcher.setCover(game, url) : kind === "hero" ? kuro.launcher.setHero(game, url) : kuro.launcher.setLogo(game, url);
 
   function ApiKeyField({ onSaved }: { onSaved?: (key: string) => void }) {
     const { pick } = useI18n();
@@ -147,7 +150,12 @@ export function activate(kuro: KuroPluginContext) {
       if (matchId === null) return;
       let live = true;
       setImages(null);
-      const path = kind === "cover" ? `/grids/game/${matchId}?${COVER_QUERY}` : `/heroes/game/${matchId}?${HERO_QUERY}`;
+      const path =
+        kind === "cover"
+          ? `/grids/game/${matchId}?${COVER_QUERY}`
+          : kind === "hero"
+            ? `/heroes/game/${matchId}?${HERO_QUERY}`
+            : `/logos/game/${matchId}?${LOGO_QUERY}`;
       sgdb<SgdbImage[]>(apiKey, path)
         .then((imgs) => live && setImages(imgs ?? []))
         .catch((e) => live && setError(String(e)));
@@ -159,7 +167,7 @@ export function activate(kuro: KuroPluginContext) {
     const apply = async (img: SgdbImage) => {
       setApplying(img.id);
       try {
-        await (kind === "cover" ? kuro.launcher.setCover(game, img.url) : kuro.launcher.setHero(game, img.url));
+        await setImage(game, kind, img.url);
       } finally {
         setApplying(null);
       }
@@ -199,7 +207,7 @@ export function activate(kuro: KuroPluginContext) {
         ) : (
           <div
             className="grid gap-3"
-            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${kind === "cover" ? 120 : 260}px, 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${kind === "cover" ? 120 : kind === "logo" ? 180 : 260}px, 1fr))` }}
           >
             {images.map((img) => {
               const isCurrent = current === img.url;
@@ -211,10 +219,10 @@ export function activate(kuro: KuroPluginContext) {
                   onClick={() => void apply(img)}
                   title={img.author?.name ? `${img.style} · ${img.author.name}` : img.style}
                   className={`group relative rounded-xl overflow-hidden bg-white/[0.04] transition hover:scale-[1.03] disabled:cursor-wait ${
-                    kind === "cover" ? "aspect-[2/3]" : "aspect-[96/31]"
+                    kind === "cover" ? "aspect-[2/3]" : kind === "logo" ? "aspect-[2/1] bg-[repeating-conic-gradient(#27272a_0%_25%,#18181b_0%_50%)] bg-[length:16px_16px]" : "aspect-[96/31]"
                   } ${isCurrent ? "ring-[3px] ring-accent" : "hover:ring-2 hover:ring-white/70"}`}
                 >
-                  <img src={img.thumb} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                  <img src={img.thumb} alt="" loading="lazy" decoding="async" className={`w-full h-full ${kind === "logo" ? "object-contain p-3" : "object-cover"}`} />
                   {(isCurrent || applying === img.id) && (
                     <span className="absolute top-2 right-2 w-6 h-6 rounded-full bg-accent text-zinc-950 flex items-center justify-center">
                       {applying === img.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
@@ -240,8 +248,9 @@ export function activate(kuro: KuroPluginContext) {
     const [url, setUrl] = useState("");
     const customCover = state.customCovers[game.id] ?? "";
     const customHero = state.customHeroes[game.id] ?? "";
-    const current = kind === "cover" ? customCover : customHero;
-    const set = (value: string) => (kind === "cover" ? kuro.launcher.setCover(game, value) : kuro.launcher.setHero(game, value));
+    const customLogo = state.customLogos[game.id] ?? "";
+    const current = kind === "cover" ? customCover : kind === "hero" ? customHero : customLogo;
+    const set = (value: string) => setImage(game, kind, value);
 
     useEffect(() => setUrl(""), [game.id, kind]);
 
@@ -274,6 +283,7 @@ export function activate(kuro: KuroPluginContext) {
             <div className="mt-1 flex gap-2 text-[11px] text-white/45">
               {customCover && <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">{pick("Jaquette perso", "Custom cover", "Portada propia", "Eigenes Cover", "Własna okładka")}</span>}
               {customHero && <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">{pick("Fond perso", "Custom background", "Fondo propio", "Eigener Hintergrund", "Własne tło")}</span>}
+              {customLogo && <span className="px-2 py-0.5 rounded-full bg-white/[0.08]">{pick("Logo perso", "Custom logo", "Logo propio", "Eigenes Logo", "Własne logo")}</span>}
             </div>
           </div>
           <div className="inline-flex rounded-full bg-black/50 p-0.5 gap-0.5">
@@ -282,6 +292,9 @@ export function activate(kuro: KuroPluginContext) {
             </button>
             <button type="button" className={tab(kind === "hero")} onClick={() => setKind("hero")}>
               {pick("Arrière-plan", "Background", "Fondo", "Hintergrund", "Tło")}
+            </button>
+            <button type="button" className={tab(kind === "logo")} onClick={() => setKind("logo")}>
+              {pick("Logo", "Logo", "Logo", "Logo", "Logo")}
             </button>
           </div>
         </div>
@@ -342,7 +355,7 @@ export function activate(kuro: KuroPluginContext) {
             <img
               src={resolveImageSrc(url.trim())}
               alt=""
-              className={`rounded-xl object-cover bg-zinc-900 ${kind === "cover" ? "w-28 aspect-[2/3]" : "w-80 aspect-[96/31]"}`}
+              className={`rounded-xl bg-zinc-900 ${kind === "cover" ? "w-28 aspect-[2/3] object-cover" : kind === "logo" ? "w-56 aspect-[2/1] object-contain p-3" : "w-80 aspect-[96/31] object-cover"}`}
               onError={(e) => (e.currentTarget.style.opacity = "0.2")}
             />
           )}
@@ -437,4 +450,23 @@ export function activate(kuro: KuroPluginContext) {
   }
 
   kuro.registerSettings(CoversSettings);
+
+  /** The same editor for one game, opened from its page (no trip to Settings). */
+  function SingleGameEditor({ game }: { game: Game }) {
+    const [apiKey, setApiKey] = useState(readKey);
+    const [askKey, setAskKey] = useState(false);
+    return (
+      <div className="flex flex-col gap-5">
+        {(askKey || !apiKey) && <ApiKeyField onSaved={(k) => { setApiKey(k); setAskKey(false); }} />}
+        <GameEditor game={game} apiKey={apiKey} onNeedKey={() => setAskKey(true)} />
+      </div>
+    );
+  }
+  gameImageEditor = SingleGameEditor;
+  kuro.onDispose(() => {
+    if (gameImageEditor === SingleGameEditor) gameImageEditor = null;
+  });
 }
+
+/** Set while the plugin is on: the game page shows it in a "Customize" window. */
+export let gameImageEditor: ((props: { game: Game }) => JSX.Element) | null = null;

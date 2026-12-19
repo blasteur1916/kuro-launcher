@@ -238,6 +238,7 @@ pub fn run() {
             commands::set_streamable_account,
             commands::get_pc_games,
             commands::set_custom_cover,
+            commands::set_custom_logo,
             commands::steamgriddb_get,
             tray::set_tray_recent,
             commands::set_home_visibility,

@@ -267,6 +267,8 @@ export const api = {
     invoke<AppSettings>("set_home_visibility", { gameId, visible }),
   setCustomCover: (gameId: string, coverUrl: string) =>
     invoke<AppSettings>("set_custom_cover", { gameId, coverUrl }),
+  setCustomLogo: (gameId: string, logoUrl: string) =>
+    invoke<AppSettings>("set_custom_logo", { gameId, logoUrl }),
   getSteamAccounts: () => invoke<SteamAccount[]>("get_steam_accounts"),
   runFpsBenchmark: (secs: number) => invoke<BenchResult>("run_fps_benchmark", { secs }),
   switchSteamAccount: (accountName: string) => invoke<void>("switch_steam_account", { accountName }),

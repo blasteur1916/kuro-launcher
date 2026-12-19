@@ -11,6 +11,8 @@ use crate::storage::load_settings;
 
 const TRAY_ID: &str = "kuro-tray";
 const RECENT_MAX: usize = 8;
+/// Games shown right at the top of the menu.
+const TOP_GAMES: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrayGame {
@@ -53,39 +55,45 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Laid out like Epic's: the last played games right at the top (one click
+/// plays), then the pages, the clip controls, and Quit at the bottom.
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let clips_on = load_settings(app).capture.clips_enabled;
     let recent = RECENT.lock().map(|r| r.clone()).unwrap_or_default();
-    let recent_items = recent
+    let item = |id: &str, label: &str, enabled: bool| MenuItem::with_id(app, id, label, enabled, None::<&str>);
+
+    let games = recent
         .iter()
-        .map(|g| MenuItem::with_id(app, format!("play:{}", g.id), &g.name, true, None::<&str>))
+        .take(TOP_GAMES)
+        .map(|g| item(&format!("play:{}", g.id), &g.name, true))
         .collect::<tauri::Result<Vec<_>>>()?;
-    let recent_refs: Vec<&dyn IsMenuItem<Wry>> = recent_items.iter().map(|i| i as &dyn IsMenuItem<Wry>).collect();
-    let recent_menu = Submenu::with_items(
+    let pages = [
+        item("nav:library", t(["Bibliothèque", "Library", "Biblioteca", "Bibliothek", "Biblioteka"]), true)?,
+        item("nav:catalog", t(["Catalogue", "Store", "Catálogo", "Katalog", "Katalog"]), true)?,
+        item("nav:downloads", t(["Téléchargements", "Downloads", "Descargas", "Downloads", "Pobrane"]), true)?,
+        item("nav:captures", t(["Clips et captures", "Clips & captures", "Clips y capturas", "Clips & Aufnahmen", "Klipy i zrzuty"]), true)?,
+    ];
+    let save_clip = item("save_clip", t(["Sauvegarder un clip", "Save clip", "Guardar clip", "Clip speichern", "Zapisz klip"]), clips_on)?;
+    let clips_toggle = CheckMenuItem::with_id(app, "clips", t(["Clips activés", "Clipping enabled", "Clips activados", "Clips aktiviert", "Klipy włączone"]), true, clips_on, None::<&str>)?;
+    let screenshot = item("screenshot", t(["Prendre un screenshot", "Take screenshot", "Hacer captura", "Screenshot aufnehmen", "Zrób zrzut ekranu"]), true)?;
+    let folder = item("captures", t(["Ouvrir le dossier des captures", "Open captures folder", "Abrir carpeta de capturas", "Aufnahmeordner öffnen", "Otwórz folder nagrań"]), true)?;
+    let more = Submenu::with_items(
         app,
-        t(["Jeux récents", "Recent games", "Juegos recientes", "Zuletzt gespielt", "Ostatnie gry"]),
-        !recent_refs.is_empty(),
-        &recent_refs,
+        t(["Captures", "Captures", "Capturas", "Aufnahmen", "Nagrania"]),
+        true,
+        &[&screenshot as &dyn IsMenuItem<Wry>, &folder],
     )?;
-    Menu::with_items(
-        app,
-        &[
-            &MenuItem::with_id(app, "show", t(["Ouvrir Kuro", "Open Kuro", "Abrir Kuro", "Kuro öffnen", "Otwórz Kuro"]), true, None::<&str>)?,
-            &recent_menu,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "nav:library", t(["Bibliothèque", "Library", "Biblioteca", "Bibliothek", "Biblioteka"]), true, None::<&str>)?,
-            &MenuItem::with_id(app, "nav:captures", t(["Clips et captures", "Clips & captures", "Clips y capturas", "Clips & Aufnahmen", "Klipy i zrzuty"]), true, None::<&str>)?,
-            &MenuItem::with_id(app, "nav:downloads", t(["Téléchargements", "Downloads", "Descargas", "Downloads", "Pobrane"]), true, None::<&str>)?,
-            &MenuItem::with_id(app, "nav:settings", t(["Paramètres", "Settings", "Ajustes", "Einstellungen", "Ustawienia"]), true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &CheckMenuItem::with_id(app, "clips", t(["Clips activés", "Clipping enabled", "Clips activados", "Clips aktiviert", "Klipy włączone"]), true, clips_on, None::<&str>)?,
-            &MenuItem::with_id(app, "save_clip", t(["Sauvegarder un clip", "Save clip", "Guardar clip", "Clip speichern", "Zapisz klip"]), clips_on, None::<&str>)?,
-            &MenuItem::with_id(app, "screenshot", t(["Prendre un screenshot", "Take screenshot", "Hacer captura", "Screenshot aufnehmen", "Zrób zrzut ekranu"]), true, None::<&str>)?,
-            &MenuItem::with_id(app, "captures", t(["Ouvrir le dossier des captures", "Open captures folder", "Abrir carpeta de capturas", "Aufnahmeordner öffnen", "Otwórz folder nagrań"]), true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "quit", t(["Quitter", "Quit", "Salir", "Beenden", "Zamknij"]), true, None::<&str>)?,
-        ],
-    )
+    let settings = item("nav:settings", t(["Paramètres", "Settings", "Ajustes", "Einstellungen", "Ustawienia"]), true)?;
+    let quit = item("quit", t(["Quitter", "Exit", "Salir", "Beenden", "Zamknij"]), true)?;
+    let (sep1, sep2, sep3) = (PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?);
+
+    let mut items: Vec<&dyn IsMenuItem<Wry>> = games.iter().map(|g| g as &dyn IsMenuItem<Wry>).collect();
+    if !items.is_empty() {
+        items.push(&sep1);
+    }
+    items.extend(pages.iter().map(|p| p as &dyn IsMenuItem<Wry>));
+    items.extend([&sep2 as &dyn IsMenuItem<Wry>, &save_clip, &clips_toggle, &more, &sep3, &settings, &quit]);
+    Menu::with_items(app, &items)
 }
 
 /// Rebuilds the menu so its checkbox and enabled items match the settings.

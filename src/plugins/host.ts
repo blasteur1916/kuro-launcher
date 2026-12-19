@@ -111,6 +111,7 @@ const EMPTY_STATE: LauncherState = {
   language: "en",
   customCovers: {},
   customHeroes: {},
+  customLogos: {},
 };
 
 let launcherState = EMPTY_STATE;
@@ -124,6 +125,7 @@ export interface HostActions {
   toast: (message: string) => void;
   setCover: (game: Game, url: string) => Promise<void>;
   setHero: (game: Game, url: string) => Promise<void>;
+  setLogo: (game: Game, url: string) => Promise<void>;
 }
 
 let launcherActions: HostActions | null = null;
@@ -151,7 +153,8 @@ export function syncLauncher(next: LauncherState, actions: HostActions) {
     prev.activeView === next.activeView &&
     prev.language === next.language &&
     prev.customCovers === next.customCovers &&
-    prev.customHeroes === next.customHeroes
+    prev.customHeroes === next.customHeroes &&
+    prev.customLogos === next.customLogos
   ) {
     return;
   }
@@ -371,6 +374,10 @@ function makeContext(info: { id: string; name: string; version: string; dir: str
       setHero: async (g, url) => {
         const game = resolveGame(g);
         if (game && launcherActions) await launcherActions.setHero(game, String(url));
+      },
+      setLogo: async (g, url) => {
+        const game = resolveGame(g);
+        if (game && launcherActions) await launcherActions.setLogo(game, String(url));
       },
     },
 

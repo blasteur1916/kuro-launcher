@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { User, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, User, Users } from "lucide-react";
 import type { SteamProfile } from "../../types";
 import { personaStateLabel, resolveImageSrc } from "../../lib/tauri";
 import { useI18n } from "../../lib/i18n";
 
 interface FriendsDockProps {
   friends: SteamProfile[];
+  /** Folded away to a small tab on the screen edge (it covers the page otherwise). */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 function FriendAvatar({ friend }: { friend: SteamProfile }) {
@@ -57,10 +60,26 @@ function FriendAvatar({ friend }: { friend: SteamProfile }) {
   );
 }
 
-export function ClassicFriendsDock({ friends }: FriendsDockProps) {
+export function ClassicFriendsDock({ friends, collapsed = false, onToggleCollapsed }: FriendsDockProps) {
   const { pick } = useI18n();
   if (friends.length === 0) {
     return null;
+  }
+
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        onClick={onToggleCollapsed}
+        title={pick("Afficher les amis", "Show friends", "Mostrar amigos", "Freunde anzeigen")}
+        aria-label={pick("Afficher les amis", "Show friends", "Mostrar amigos", "Freunde anzeigen")}
+        className="fixed right-0 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-1.5 pl-1.5 pr-1 py-3 rounded-l-xl bg-black/90 text-white/70 hover:text-white shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-colors"
+      >
+        <ChevronLeft className="w-4 h-4" />
+        <Users className="w-4 h-4" />
+        <span className="text-[10px] font-semibold">{friends.length}</span>
+      </button>
+    );
   }
 
   // Cap at 7 avatars so the vertical pill never collides with TopBar on 768px-820px heights
@@ -88,6 +107,17 @@ export function ClassicFriendsDock({ friends }: FriendsDockProps) {
           </span>
         )}
       </div>
+      {onToggleCollapsed && (
+        <button
+          type="button"
+          onClick={onToggleCollapsed}
+          title={pick("Masquer les amis", "Hide friends", "Ocultar amigos", "Freunde ausblenden")}
+          aria-label={pick("Masquer les amis", "Hide friends", "Ocultar amigos", "Freunde ausblenden")}
+          className="w-8 h-8 flex items-center justify-center rounded-full text-white/50 hover:text-white hover:bg-white/10 transition-colors"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      )}
     </aside>
   );
 }

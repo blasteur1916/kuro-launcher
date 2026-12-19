@@ -476,6 +476,9 @@ fn build_games(app: &AppHandle, rescan: bool) -> Vec<Game> {
         if let Some(cover) = settings.custom_covers.get(&g.id).filter(|c| !c.trim().is_empty()) {
             g.cover_url = cover.clone();
         }
+        if let Some(logo) = settings.custom_logos.get(&g.id).filter(|l| !l.trim().is_empty()) {
+            g.logo_url = logo.clone();
+        }
     }
 
     games.sort_by(|a, b| {
@@ -2241,6 +2244,20 @@ pub fn set_home_visibility(app: AppHandle, game_id: String, visible: bool) -> Re
         settings.home_shown.push(game_id);
     } else {
         settings.home_hidden.push(game_id);
+    }
+    save_settings_to_disk(&app, &settings)?;
+    Ok(settings)
+}
+
+/// Logo shown over a game's background; an empty `logo_url` restores the original.
+#[tauri::command]
+pub fn set_custom_logo(app: AppHandle, game_id: String, logo_url: String) -> Result<AppSettings, String> {
+    let mut settings = load_settings(&app);
+    let clean = logo_url.trim().to_string();
+    if clean.is_empty() {
+        settings.custom_logos.remove(&game_id);
+    } else {
+        settings.custom_logos.insert(game_id, clean);
     }
     save_settings_to_disk(&app, &settings)?;
     Ok(settings)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, Download, ExternalLink, Eye, EyeOff, FolderOpen, Play, Square, Star } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, Eye, EyeOff, FolderOpen, ImagePlus, Play, Square, Star, X } from "lucide-react";
 import type { Game, GameCollection, GameDetails } from "../types";
 import { api, formatLastPlayed, formatPlaytime, formatSize, resolveImageSrc, type GameInstallInfo } from "../lib/tauri";
 import { PLATFORM_LABELS } from "../lib/platforms";
@@ -10,6 +10,7 @@ import { gameHeroSrc, gameLogoSrc } from "./GameCover";
 import { CollectionMenu } from "./CollectionMenu";
 import { ProtonBadge } from "./ProtonBadge";
 import { DlssPanel } from "./DlssPanel";
+import { gameImageEditor } from "../plugins/builtin/covers";
 
 interface GameDetailsViewProps {
   game: Game;
@@ -24,6 +25,8 @@ interface GameDetailsViewProps {
   onHome: boolean;
   onToggleHome: (game: Game, visible: boolean) => void;
   onClose: () => void;
+  /** Opens the image customizer right away (a game just added without art). */
+  customizeOnOpen?: boolean;
 }
 
 /** Full page for one game: store details, requirements, installed version. */
@@ -39,6 +42,7 @@ export function GameDetailsView({
   onHome,
   onToggleHome,
   onClose,
+  customizeOnOpen = false,
 }: GameDetailsViewProps) {
   const { pick, lang } = useI18n();
   const [details, setDetails] = useState<GameDetails | null>(null);
@@ -48,6 +52,7 @@ export function GameDetailsView({
   const [aboutOpen, setAboutOpen] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const [shot, setShot] = useState<string | null>(null);
+  const [customizing, setCustomizing] = useState(customizeOnOpen);
 
   useEffect(() => {
     let alive = true;
@@ -191,6 +196,17 @@ export function GameDetailsView({
                 ? pick("Masquer de l'accueil", "Hide from Home", "Ocultar del inicio", "Ausblenden", "Ukryj")
                 : pick("Afficher sur l'accueil", "Show on Home", "Mostrar en el inicio", "Auf Startseite zeigen", "Pokaż")}
             </button>
+            {gameImageEditor && (
+              <button
+                type="button"
+                onClick={() => setCustomizing(true)}
+                title={pick("Personnaliser les images", "Customize images", "Personalizar imágenes", "Bilder anpassen", "Dostosuj obrazy")}
+                className="h-12 px-5 rounded-full bg-black/50 hover:bg-white/15 inline-flex items-center gap-2 text-sm font-semibold text-white transition"
+              >
+                <ImagePlus className="w-4 h-4" />
+                {pick("Personnaliser", "Customize", "Personalizar", "Anpassen", "Dostosuj")}
+              </button>
+            )}
             {game.install_dir && (
               <button
                 type="button"
@@ -347,6 +363,26 @@ export function GameDetailsView({
           </div>
         </aside>
       </div>
+
+      {/* Covers, background and logo from SteamGridDB, a link or a file */}
+      {customizing && gameImageEditor && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-start justify-center overflow-y-auto p-8" onClick={() => setCustomizing(false)}>
+          <div className="relative w-full max-w-5xl rounded-3xl bg-zinc-950 p-7 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setCustomizing(false)}
+              aria-label={pick("Fermer", "Close", "Cerrar", "Schließen", "Zamknij")}
+              className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/80 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            {(() => {
+              const Editor = gameImageEditor;
+              return <Editor game={game} />;
+            })()}
+          </div>
+        </div>
+      )}
 
       {/* Screenshot viewer */}
       {shot && (

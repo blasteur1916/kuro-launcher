@@ -103,6 +103,13 @@ export default function App() {
     return () => window.clearInterval(t);
   }, []);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
+  const [customizeOnOpen, setCustomizeOnOpen] = useState(false);
+  // Only for the page that just opened: any game opened later starts closed.
+  useEffect(() => {
+    if (!customizeOnOpen) return;
+    const t = window.setTimeout(() => setCustomizeOnOpen(false), 0);
+    return () => window.clearTimeout(t);
+  }, [customizeOnOpen]);
   const [viewMode, setViewMode] = useState<ViewMode>("hero");
   // Switching page from the top bar leaves the game page.
   useEffect(() => {
@@ -643,7 +650,27 @@ export default function App() {
     return merged.slice(0, Math.max(favs.length, limit));
   }, [homeGames, settings.right_list_count]);
 
-  const hasFriendsDock = classic && (settings.show_friends ?? true) && (social?.friends?.length ?? 0) > 0;
+  // Classic design: the friends dock can be folded to a tab (remembered).
+  const [friendsCollapsed, setFriendsCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("kuro.friendsDockCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleFriendsCollapsed = useCallback(() => {
+    setFriendsCollapsed((prev) => {
+      try {
+        localStorage.setItem("kuro.friendsDockCollapsed", prev ? "0" : "1");
+      } catch {
+        // Storage unavailable: only this session remembers it.
+      }
+      return !prev;
+    });
+  }, []);
+  const showFriends = classic && (settings.show_friends ?? true) && (social?.friends?.length ?? 0) > 0;
+  // Pages leave room for the dock only while it's open.
+  const hasFriendsDock = showFriends && !friendsCollapsed;
 
   const loadUninstalledSteam = useCallback(
     async (notify = false) => {
@@ -953,6 +980,20 @@ export default function App() {
     }
   };
 
+  const handleSetCustomLogo = async (gameId: string, url: string) => {
+    try {
+      setSettings(await api.setCustomLogo(gameId, url));
+      await loadLibrary();
+      showToast(
+        url
+          ? pick("Logo mis à jour", "Logo updated", "Logo actualizado", "Logo aktualisiert", "Zaktualizowano logo")
+          : pick("Logo d'origine restauré", "Original logo restored", "Logo original restaurado", "Originallogo wiederhergestellt", "Przywrócono oryginalne logo")
+      );
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
   const handleSetCustomHero = async (gameId: string, heroUrl: string) => {
     const updated = await api.setCustomHero(gameId, heroUrl);
     setSettings(updated);
@@ -1211,6 +1252,11 @@ export default function App() {
     const created = await api.addCustomGame(name, exePath, heroUrl, coverUrl);
     await loadLibrary();
     setSelectedGameId(created.id);
+    // No art given: open its page with the image picker (SteamGridDB) right away.
+    if (!heroUrl && !coverUrl) {
+      setCustomizeOnOpen(true);
+      setDetailsGameId(created.id);
+    }
     showToast(
       pick(
         `${created.name} ajouté à la bibliothèque`,
@@ -1423,6 +1469,7 @@ export default function App() {
         language: lang,
         customCovers: settings.custom_covers ?? EMPTY_IMAGES,
         customHeroes: settings.custom_heroes ?? EMPTY_IMAGES,
+        customLogos: settings.custom_logos ?? EMPTY_IMAGES,
       },
       {
         play: (g) => void handlePlay(g),
@@ -1436,6 +1483,7 @@ export default function App() {
         toast: showToast,
         setCover: (g, url) => handleSetCustomCover(g.id, url),
         setHero: (g, url) => handleSetCustomHero(g.id, url),
+        setLogo: (g, url) => handleSetCustomLogo(g.id, url),
       }
     );
   });
@@ -1544,7 +1592,13 @@ export default function App() {
               onRefreshSocial={() => void loadSocial()}
               onUpdateProfileCustom={handleUpdateProfileCustom}
             />
-            {hasFriendsDock && <ClassicFriendsDock friends={social?.friends ?? []} />}
+            {showFriends && (
+              <ClassicFriendsDock
+                friends={social?.friends ?? []}
+                collapsed={friendsCollapsed}
+                onToggleCollapsed={toggleFriendsCollapsed}
+              />
+            )}
           </>
         ) : (
           <ThemeNav
@@ -1999,6 +2053,7 @@ export default function App() {
             <GameDetailsView
               key={detailsGame.id}
               game={detailsGame}
+              customizeOnOpen={customizeOnOpen}
               running={runningGameIds.has(detailsGame.id)}
               collections={settings.collections ?? []}
               onChangeCollections={(next) => {

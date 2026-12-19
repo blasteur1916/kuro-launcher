@@ -441,8 +441,22 @@ fn request_auto_clip(
     post_roll: Duration,
     event_at: SystemTime,
 ) {
-    if !load_settings(app).capture.clips_enabled {
+    let settings = load_settings(app);
+    if !settings.capture.clips_enabled || !auto_clips_allowed(&settings) {
         return;
+    }
+    // The marker goes where the event happened (not at a fixed spot near the
+    // end of the clip); a banner read on several frames in a row gets one.
+    {
+        static LAST_MARKER: Mutex<Option<(String, SystemTime)>> = Mutex::new(None);
+        let mut last = LAST_MARKER.lock().unwrap_or_else(|e| e.into_inner());
+        let repeat = last.as_ref().is_some_and(|(l, t)| {
+            *l == label && event_at.duration_since(*t).unwrap_or_else(|e| e.duration()) < Duration::from_secs(6)
+        });
+        if !repeat {
+            crate::capture::add_event_marker(app, &label, event_at);
+            *last = Some((label.clone(), event_at));
+        }
     }
     let now = Instant::now();
     let clip_end = event_at + post_roll.max(Duration::from_secs(3));

@@ -342,6 +342,9 @@ pub struct AppSettings {
     /// Library cover chosen by the user, per game id (image path or URL).
     #[serde(default)]
     pub custom_covers: HashMap<String, String>,
+    /// Logo (title art over the background) chosen by the user, per game id.
+    #[serde(default)]
+    pub custom_logos: HashMap<String, String>,
     /// Games kept off the home screen (game ids).
     #[serde(default)]
     pub home_hidden: Vec<String>,
@@ -429,6 +432,7 @@ impl Default for AppSettings {
             update_channel: default_update_channel(),
             custom_heroes: HashMap::new(),
             custom_covers: HashMap::new(),
+            custom_logos: HashMap::new(),
             home_hidden: Vec::new(),
             home_shown: Vec::new(),
             capture: CaptureSettings::default(),

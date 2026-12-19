@@ -198,6 +198,7 @@ export interface AppSettings {
   update_channel?: UpdateChannel;
   custom_heroes: Record<string, string>;
   custom_covers?: Record<string, string>;
+  custom_logos?: Record<string, string>;
   home_hidden?: string[];
   home_shown?: string[];
   capture: CaptureSettings;

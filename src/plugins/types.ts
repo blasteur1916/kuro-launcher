@@ -20,6 +20,8 @@ export interface LauncherState {
   customCovers: Readonly<Record<string, string>>;
   /** Game id → background art the user picked. */
   customHeroes: Readonly<Record<string, string>>;
+  /** Game id → logo the user picked. */
+  customLogos: Readonly<Record<string, string>>;
 }
 
 export type GameRef = Game | string;
@@ -35,6 +37,8 @@ export interface LauncherActions {
   setCover: (game: GameRef, url: string) => Promise<void>;
   /** Same for the wide background art shown on the Start page and details. */
   setHero: (game: GameRef, url: string) => Promise<void>;
+  /** Same for the logo drawn over the background. */
+  setLogo: (game: GameRef, url: string) => Promise<void>;
 }
 
 export interface PluginEvents {

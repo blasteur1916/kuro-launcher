@@ -455,14 +455,16 @@ pub fn match_highlight_keyword(game_name: &str, ocr_text: &str) -> Option<String
             ("ace", "ACE"),
         ]
     } else if game_lower.contains("rocket league") {
+        // Only the player's own stat pop-ups, in full: "aerial" alone is also a
+        // menu / training word, and "goal" shows for every goal in the match.
         &[
             ("arret epique", "Arrêt Épique"),
             ("epic save", "Epic Save"),
+            ("coup du chapeau", "Hat Trick"),
             ("hat trick", "Hat Trick"),
-            ("but !", "But"),
-            ("goal!", "Goal"),
-            ("aerien", "Aérien"),
-            ("aerial", "Aerial"),
+            ("but aerien", "But Aérien"),
+            ("aerial goal", "Aerial Goal"),
+            ("bicycle goal", "Bicycle Goal"),
         ]
     } else if game_lower.contains("fortnite") {
         &[
@@ -470,6 +472,9 @@ pub fn match_highlight_keyword(game_name: &str, ocr_text: &str) -> Option<String
             ("victory royale", "Victory Royale"),
         ]
     } else {
+        // Any other game: only long, unambiguous banners. Single words like
+        // "ace" or "clutch" turn up in player names, item names and menus
+        // (Roblox Rivals, other shooters) and made fake clips.
         &[
             ("action de la partie", "POTG"),
             ("play of the game", "POTG"),
@@ -479,9 +484,6 @@ pub fn match_highlight_keyword(game_name: &str, ocr_text: &str) -> Option<String
             ("penta kill", "Pentakill"),
             ("quadra kill", "Quadra Kill"),
             ("triple kill", "Triple Kill"),
-            ("team kill", "Team Kill"),
-            ("clutch", "Clutch"),
-            ("ace", "ACE"),
             ("great enemy felled", "Boss Vaincu"),
             ("legend felled", "Boss Vaincu"),
             ("demigod felled", "Boss Vaincu"),
@@ -543,6 +545,15 @@ mod tests {
             match_highlight_keyword("Elden Ring", "GREAT ENEMY FELLED"),
             Some("Boss Vaincu".to_string())
         );
+    }
+
+    #[test]
+    fn single_words_never_clip_unknown_games_or_rocket_league_menus() {
+        assert_eq!(match_highlight_keyword("Roblox", "ACE"), None);
+        assert_eq!(match_highlight_keyword("RIVALS", "Clutch Ace_Gamer99 joined"), None);
+        assert_eq!(match_highlight_keyword("Rocket League", "AERIAL TRAINING"), None);
+        assert_eq!(match_highlight_keyword("Rocket League", "AERIAL GOAL"), Some("Aerial Goal".to_string()));
+        assert_eq!(match_highlight_keyword("Roblox", "TRIPLE KILL"), Some("Triple Kill".to_string()));
     }
 
     #[test]
