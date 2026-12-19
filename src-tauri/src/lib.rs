@@ -9,6 +9,7 @@ mod discord_rpc;
 mod dlss;
 mod downloads;
 mod epic_local;
+mod extra_launchers;
 mod focus_log;
 mod game_scan;
 mod fortnite;
@@ -29,6 +30,7 @@ mod proc_scan;
 mod steam_api;
 mod steam_local;
 mod steam_stats;
+mod roblox_games;
 mod screen_probe;
 mod steam_accounts;
 mod protect;
@@ -241,6 +243,9 @@ pub fn run() {
             commands::get_pc_games,
             commands::set_custom_cover,
             commands::set_custom_logo,
+            commands::search_roblox_experiences,
+            commands::add_roblox_experience,
+            commands::remove_roblox_experience,
             commands::steamgriddb_get,
             tray::set_tray_recent,
             commands::set_home_visibility,

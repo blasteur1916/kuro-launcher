@@ -1,5 +1,14 @@
 export type UpdateChannel = "stable" | "dev";
 
+/** A Roblox game saved in the library (starts straight into it). */
+export interface RobloxExperience {
+  place_id: number;
+  universe_id: number;
+  name: string;
+  icon_url: string;
+  thumb_url: string;
+}
+
 /** A preset palette or any "#rrggbb" color chosen in Settings → Appearance. */
 export type AccentPalette = "mono" | "ocean" | "sage" | "amber" | `#${string}`;
 export type GlassIntensity = "subtle" | "normal" | "strong";
@@ -22,6 +31,13 @@ export type GameSource =
   | "hoyo"
   | "kurogames"
   | "retrac"
+  | "amazon"
+  | "itch"
+  | "humble"
+  | "wargaming"
+  | "plarium"
+  | "legacygames"
+  | "battlestate"
   | "prism"
   | "curseforge"
   | "modrinth"
@@ -160,6 +176,7 @@ export interface LauncherPreferences {
   hover_select?: boolean;
   minimize_on_launch: boolean;
   close_to_tray?: boolean;
+  close_launcher_after_launch?: boolean;
   process_poll_secs: number;
   language?: AppLanguage;
   auto_update?: boolean;
@@ -193,6 +210,7 @@ export interface AppSettings {
   hover_select?: boolean;
   minimize_on_launch: boolean;
   close_to_tray?: boolean;
+  close_launcher_after_launch?: boolean;
   process_poll_secs: number;
   language?: AppLanguage;
   auto_update?: boolean;
@@ -200,6 +218,7 @@ export interface AppSettings {
   custom_heroes: Record<string, string>;
   custom_covers?: Record<string, string>;
   custom_logos?: Record<string, string>;
+  roblox_experiences?: RobloxExperience[];
   home_hidden?: string[];
   home_shown?: string[];
   capture: CaptureSettings;

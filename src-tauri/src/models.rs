@@ -282,6 +282,9 @@ pub struct AppSettings {
     pub steam_id: String,
     pub favorites: Vec<String>,
     pub custom_games: Vec<CustomGame>,
+    /// Roblox experiences added to the library (they start straight into the game).
+    #[serde(default)]
+    pub roblox_experiences: Vec<crate::roblox_games::RobloxExperience>,
     pub activity_log: HashMap<String, u32>,
     #[serde(default)]
     pub game_daily_playtime: HashMap<String, HashMap<String, u32>>,
@@ -334,6 +337,10 @@ pub struct AppSettings {
     /// Closing the window keeps Kuro running in the system tray.
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
+    /// Once a game has started, close its launcher when that is harmless
+    /// (Battle.net, GOG Galaxy, HoYoPlay, Xbox app), to free memory.
+    #[serde(default)]
+    pub close_launcher_after_launch: bool,
     #[serde(default = "default_poll_secs")]
     pub process_poll_secs: u32,
     /// Download and install new releases silently in the background.
@@ -407,6 +414,7 @@ impl Default for AppSettings {
             steam_id: String::new(),
             favorites: Vec::new(),
             custom_games: Vec::new(),
+            roblox_experiences: Vec::new(),
             activity_log: HashMap::new(),
             game_daily_playtime: HashMap::new(),
             game_last_played: HashMap::new(),
@@ -432,6 +440,7 @@ impl Default for AppSettings {
             hover_select: false,
             minimize_on_launch: false,
             close_to_tray: true,
+            close_launcher_after_launch: false,
             process_poll_secs: default_poll_secs(),
             auto_update: true,
             update_channel: default_update_channel(),
@@ -475,6 +484,10 @@ pub struct PreferencesPayload {
     pub minimize_on_launch: bool,
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
+    /// Once a game has started, close its launcher when that is harmless
+    /// (Battle.net, GOG Galaxy, HoYoPlay, Xbox app), to free memory.
+    #[serde(default)]
+    pub close_launcher_after_launch: bool,
     pub process_poll_secs: u32,
     #[serde(default = "default_language")]
     pub language: String,

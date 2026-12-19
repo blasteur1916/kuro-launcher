@@ -2403,6 +2403,7 @@ pub fn scan_other_launcher_games() -> Vec<Game> {
     #[cfg(target_os = "linux")]
     games.extend(crate::cartridges::scan_games());
     games.extend(scan_retrac_games());
+    games.extend(crate::extra_launchers::scan());
     games
 }
 
@@ -2410,11 +2411,12 @@ pub fn is_external_launcher_source(source: &str) -> bool {
     matches!(
         source,
         "riot" | "battlenet" | "ubisoft" | "gog" | "ea" | "rockstar" | "recomp" | "xbox" | "roblox" | "hoyo" | "kurogames" | "cartridges" | "retrac"
-    )
+    ) || crate::extra_launchers::is_source(source)
 }
 
 pub fn is_external_launcher_id(id: &str) -> bool {
     crate::plugins::is_plugin_id(id)
+        || crate::extra_launchers::is_id(id)
         || id.starts_with("riot_")
         || id.starts_with("bnet_")
         || id.starts_with("ubisoft_")
@@ -2463,6 +2465,9 @@ pub fn is_ignored_launcher_helper(proc_name: &str) -> bool {
     )
 }
 
+/// Library id of the Roblox experience started last from Kuro.
+static LAST_ROBLOX_PLACE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
 pub fn known_external_process_names(id: &str, name: &str) -> &'static [&'static str] {
     let id_l = id.to_ascii_lowercase();
     let name_l = name.to_ascii_lowercase();
@@ -2502,6 +2507,14 @@ pub fn known_external_process_names(id: &str, name: &str) -> &'static [&'static 
         &["fortniteclient-win64-shipping.exe", "fortnitelauncher.exe"]
     } else if id_l == "kurogames_pgr" || name_l.contains("gray raven") {
         &["pgr.exe"]
+    } else if id_l.starts_with(crate::roblox_games::ID_PREFIX) {
+        // Every experience runs in the same Roblox process: only the one
+        // started last from Kuro shows as running.
+        if *LAST_ROBLOX_PLACE.lock().unwrap_or_else(|e| e.into_inner()) == id_l {
+            &["robloxplayerbeta.exe", "windows10universal.exe", "robloxplayer", "sober"]
+        } else {
+            &[]
+        }
     } else if id_l.starts_with("roblox_") || name_l.contains("roblox") {
         &[
             "robloxplayerbeta.exe",
@@ -2615,6 +2628,16 @@ pub fn launch_external_launcher_game(
             return Ok(());
         }
         return Err(crate::tr!("Client Battle.net introuvable", "Battle.net client not found"));
+    }
+
+    if crate::extra_launchers::is_source(source) {
+        return crate::extra_launchers::launch(id, exe_path);
+    }
+
+    // A Roblox experience from the library: straight into its game.
+    if let Some(place) = id.strip_prefix(crate::roblox_games::ID_PREFIX) {
+        *LAST_ROBLOX_PLACE.lock().unwrap_or_else(|e| e.into_inner()) = id.to_string();
+        return crate::roblox_games::launch(place);
     }
 
     if source == "roblox" {

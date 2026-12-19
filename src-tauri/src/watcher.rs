@@ -1676,6 +1676,40 @@ impl FortniteWatcher {
     }
 }
 
+/// Launchers that can be closed once their game runs without harming it:
+/// Blizzard offers it itself, GOG games are DRM-free, HoYoverse games and Game
+/// Pass titles (Gaming Services) run on their own. Steam, Epic (cloud saves
+/// after the game), EA, Ubisoft, Rockstar and Riot (DRM, anti-cheat) never.
+const CLOSABLE_LAUNCHERS: &[(&str, &str, &[&str])] = &[
+    ("battlenet", "Battle.net", &["battle.net.exe"]),
+    ("gog", "GOG Galaxy", &["galaxyclient.exe"]),
+    ("hoyo", "HoYoPlay", &["hyp.exe", "hoyoplay.exe"]),
+    ("xbox", "Xbox", &["xboxpcapp.exe"]),
+];
+
+/// Closes the launcher of `source` (its own processes only, never the game's).
+fn close_launcher_of(source: &str, game_pids: &[u32]) {
+    let Some((_, label, names)) = CLOSABLE_LAUNCHERS.iter().find(|(s, _, _)| *s == source) else { return };
+    let targets: Vec<u32> = crate::proc_scan::processes()
+        .iter()
+        .filter(|p| names.contains(&p.name.as_str()) && !game_pids.contains(&p.pid))
+        .map(|p| p.pid)
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    let pids: Vec<sysinfo::Pid> = targets.iter().map(|p| sysinfo::Pid::from_u32(*p)).collect();
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, ProcessRefreshKind::nothing());
+    let closed = pids.iter().filter(|pid| sys.process(**pid).is_some_and(|p| p.kill())).count();
+    if closed > 0 {
+        record_engine_event(crate::tr!(
+            "{label} fermé pendant la partie (mémoire libérée)",
+            "{label} closed while you play (memory freed)"
+        ));
+    }
+}
+
 /// Minecraft (Java): advancements and the player's PvP kills, from the game's log.
 #[derive(Default)]
 struct MinecraftWatcher {
@@ -1835,6 +1869,8 @@ pub fn start_background_watcher(app: AppHandle) {
     std::thread::spawn(move || {
         let mut active_secs: HashMap<String, u64> = HashMap::new();
         let mut game_started_at: HashMap<String, Instant> = HashMap::new();
+        // Games whose launcher was already closed (or left alone) this session.
+        let mut launcher_checked: HashSet<String> = HashSet::new();
         let mut active_non_steam_sessions: HashMap<String, (u64, String, String, String)> =
             HashMap::new();
         let mut stat_mtimes: HashMap<String, SystemTime> = HashMap::new();
@@ -2139,6 +2175,20 @@ pub fn start_background_watcher(app: AppHandle) {
             }
             active_secs.retain(|id, _| running_ids.contains(id));
             game_started_at.retain(|id, _| running_ids.contains(id));
+
+            // "Close the launcher once the game is running": 45 s in, when it
+            // can't hurt the game (see CLOSABLE_LAUNCHERS).
+            launcher_checked.retain(|id| running_ids.contains(id));
+            if settings.close_launcher_after_launch {
+                for id in &running_ids {
+                    if launcher_checked.contains(id) || game_started_at.get(id).is_none_or(|t| t.elapsed() < Duration::from_secs(45)) {
+                        continue;
+                    }
+                    launcher_checked.insert(id.clone());
+                    let source = cached_games.iter().find(|g| &g.id == id).map(|g| g.source.clone()).unwrap_or_default();
+                    close_launcher_of(&source, &running_pids);
+                }
+            }
             active_non_steam_sessions.retain(|id, _| running_ids.contains(id));
 
             if dirty {

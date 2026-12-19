@@ -331,7 +331,7 @@ pub fn platform_info() -> PlatformInfo {
     {
         return PlatformInfo {
             os: "windows",
-            launchers: vec!["steam", "epic", "riot", "battlenet", "ubisoft", "ea", "rockstar", "recomp", "gog", "xbox", "roblox", "hoyo", "kurogames", "retrac", "local"],
+            launchers: vec!["steam", "epic", "riot", "battlenet", "ubisoft", "ea", "rockstar", "recomp", "gog", "xbox", "roblox", "hoyo", "kurogames", "retrac", "amazon", "itch", "humble", "wargaming", "plarium", "legacygames", "battlestate", "local"],
             hyperboost: true,
             timer_resolution: true,
             directx: true,

@@ -3956,6 +3956,7 @@ name = "steam-launcher"
 version = "2.0.0"
 dependencies = [
  "aes",
+ "flate2",
  "gilrs",
  "image",
  "libc",

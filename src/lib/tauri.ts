@@ -1,5 +1,6 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import type {
+  RobloxExperience,
   AppSettings,
   BoostSettings,
   BoostStatus,
@@ -267,6 +268,9 @@ export const api = {
     invoke<AppSettings>("set_home_visibility", { gameId, visible }),
   setCustomCover: (gameId: string, coverUrl: string) =>
     invoke<AppSettings>("set_custom_cover", { gameId, coverUrl }),
+  searchRobloxExperiences: (query: string) => invoke<RobloxExperience[]>("search_roblox_experiences", { query }),
+  addRobloxExperience: (experience: RobloxExperience) => invoke<AppSettings>("add_roblox_experience", { experience }),
+  removeRobloxExperience: (placeId: number) => invoke<AppSettings>("remove_roblox_experience", { placeId }),
   setCustomLogo: (gameId: string, logoUrl: string) =>
     invoke<AppSettings>("set_custom_logo", { gameId, logoUrl }),
   getSteamAccounts: () => invoke<SteamAccount[]>("get_steam_accounts"),

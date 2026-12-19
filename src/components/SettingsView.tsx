@@ -58,6 +58,7 @@ import { AchievementsPanel } from "./AchievementsPanel";
 import { StreamableCard } from "./StreamableCard";
 import { isCustomColor } from "../lib/palette";
 import { PcGamesCard } from "./PcGamesCard";
+import { RobloxGamesCard } from "./RobloxGamesCard";
 import { useWineRunners, WineRunnerSelect } from "./WineRunnerSelect";
 import { FpsTestCard } from "./FpsTestCard";
 import { Dlss5Card } from "./DlssPanel";
@@ -1870,6 +1871,7 @@ export function SettingsView({
             {tab === "local" && (
               <div className="flex flex-col gap-6">
                 <PcGamesCard onAdd={(name, exe) => onAddCustomGame(name, exe)} />
+                <RobloxGamesCard initial={settings.roblox_experiences ?? []} />
                 <form
                   onSubmit={submitCustomGame}
                   className="rounded-2xl bg-white/[0.05] p-5 flex flex-col gap-4"
@@ -2498,6 +2500,34 @@ export function SettingsView({
                       onChange={(next) =>
                         void onUpdatePreferences({ minimize_on_launch: next })
                       }
+                    />
+                  </div>
+
+                  <div className="border-t border-white/10 pt-4 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        {pick(
+                          "Fermer le launcher une fois le jeu lancé",
+                          "Close the launcher once the game is running",
+                          "Cerrar el launcher cuando el juego esté abierto",
+                          "Launcher schließen, sobald das Spiel läuft",
+                          "Zamknij launcher po uruchomieniu gry"
+                        )}
+                      </div>
+                      <div className="text-xs text-white/50 mt-0.5 max-w-xl">
+                        {pick(
+                          "Libère de la mémoire pendant la partie : Battle.net, GOG Galaxy, HoYoPlay et l'appli Xbox sont fermés 45 s après le lancement. Steam, Epic, EA, Ubisoft, Rockstar et Riot restent ouverts : leurs jeux en ont besoin (DRM, anti-triche, succès, sauvegardes cloud).",
+                          "Frees memory while you play: Battle.net, GOG Galaxy, HoYoPlay and the Xbox app close 45 s after the game starts. Steam, Epic, EA, Ubisoft, Rockstar and Riot stay open: their games need them (DRM, anti-cheat, achievements, cloud saves).",
+                          "Libera memoria: Battle.net, GOG Galaxy, HoYoPlay y la app de Xbox se cierran 45 s después. Steam, Epic, EA, Ubisoft, Rockstar y Riot siguen abiertos.",
+                          "Gibt Speicher frei: Battle.net, GOG Galaxy, HoYoPlay und die Xbox-App schließen 45 s nach dem Start. Steam, Epic, EA, Ubisoft, Rockstar und Riot bleiben offen.",
+                          "Zwalnia pamięć: Battle.net, GOG Galaxy, HoYoPlay i aplikacja Xbox zamykają się 45 s po starcie. Steam, Epic, EA, Ubisoft, Rockstar i Riot zostają otwarte."
+                        )}
+                      </div>
+                    </div>
+                    <CorbelSwitch
+                      on={settings.close_launcher_after_launch ?? false}
+                      label={pick("Fermer le launcher", "Close launcher", "Cerrar launcher", "Launcher schließen", "Zamknij launcher")}
+                      onChange={(next) => void onUpdatePreferences({ close_launcher_after_launch: next })}
                     />
                   </div>
 

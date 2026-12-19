@@ -847,6 +847,7 @@ export default function App() {
       minimize_on_launch:
         patch.minimize_on_launch ?? settings.minimize_on_launch ?? false,
       close_to_tray: patch.close_to_tray ?? settings.close_to_tray ?? true,
+      close_launcher_after_launch: patch.close_launcher_after_launch ?? settings.close_launcher_after_launch ?? false,
       process_poll_secs: patch.process_poll_secs ?? settings.process_poll_secs ?? 3,
       language: patch.language ?? settings.language ?? detectSystemLanguage(),
       auto_update: patch.auto_update ?? settings.auto_update ?? true,

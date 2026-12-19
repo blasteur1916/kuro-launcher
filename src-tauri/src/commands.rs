@@ -380,6 +380,10 @@ fn build_games(app: &AppHandle, rescan: bool) -> Vec<Game> {
         format!("{year:04}-{m:02}-{d:02}")
     };
 
+    for exp in &settings.roblox_experiences {
+        games.push(crate::roblox_games::to_game(exp));
+    }
+
     for custom in settings.custom_games {
         let size_on_disk = fs::metadata(&custom.exe_path).map(|m| m.len()).unwrap_or(0);
         let steam_id = custom.steam_appid.filter(|id| !id.is_empty());
@@ -1298,6 +1302,7 @@ pub fn update_preferences(
     settings.hover_select = preferences.hover_select;
     settings.minimize_on_launch = preferences.minimize_on_launch;
     settings.close_to_tray = preferences.close_to_tray;
+    settings.close_launcher_after_launch = preferences.close_launcher_after_launch;
     settings.process_poll_secs = preferences.process_poll_secs.clamp(2, 15);
     settings.auto_update = preferences.auto_update;
     // Empty or unknown: keep the current channel (saving another setting
@@ -2246,6 +2251,34 @@ pub fn set_home_visibility(app: AppHandle, game_id: String, visible: bool) -> Re
         settings.home_hidden.push(game_id);
     }
     save_settings_to_disk(&app, &settings)?;
+    Ok(settings)
+}
+
+/// Roblox games by name, or the one a pasted link / place id points to.
+#[tauri::command]
+pub async fn search_roblox_experiences(query: String) -> Vec<crate::roblox_games::RobloxExperience> {
+    crate::roblox_games::search(&query).await
+}
+
+/// Adds a Roblox experience to the library (once).
+#[tauri::command]
+pub fn add_roblox_experience(app: AppHandle, experience: crate::roblox_games::RobloxExperience) -> Result<AppSettings, String> {
+    let mut settings = load_settings(&app);
+    if !settings.roblox_experiences.iter().any(|e| e.place_id == experience.place_id) {
+        settings.roblox_experiences.push(experience);
+        save_settings_to_disk(&app, &settings)?;
+        library_snapshot(&settings.enabled_plugins, true);
+        let _ = tauri::Emitter::emit(&app, "library-changed", ());
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+pub fn remove_roblox_experience(app: AppHandle, place_id: u64) -> Result<AppSettings, String> {
+    let mut settings = load_settings(&app);
+    settings.roblox_experiences.retain(|e| e.place_id != place_id);
+    save_settings_to_disk(&app, &settings)?;
+    let _ = tauri::Emitter::emit(&app, "library-changed", ());
     Ok(settings)
 }
 
