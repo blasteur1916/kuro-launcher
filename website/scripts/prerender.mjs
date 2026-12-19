@@ -107,7 +107,7 @@ async function main() {
       html = html.replace(
         "</title>",
         `</title>
-    <link rel="preload" as="image" type="image/webp" href="${basePath}screenshots/kuro-hero.webp" fetchpriority="high" />`
+    <link rel="preload" as="image" type="image/webp" href="${basePath}screenshots/kuro-hero.webp" imagesrcset="${basePath}screenshots/kuro-hero-640.webp 640w, ${basePath}screenshots/kuro-hero-960.webp 960w, ${basePath}screenshots/kuro-hero.webp 1360w" imagesizes="(min-width: 1180px) 1056px, 92vw" fetchpriority="high" />`
       );
     }
 
@@ -246,7 +246,10 @@ https://:version.:project.pages.dev/*
   Cache-Control: public, max-age=31536000, immutable
 
 /screenshots/*
-  Cache-Control: public, max-age=604800
+  Cache-Control: public, max-age=2592000
+
+/.well-known/traffic-advice
+  Content-Type: application/trafficadvice+json
 
 /blog/rss.xml
   Content-Type: application/rss+xml; charset=utf-8
@@ -261,6 +264,8 @@ https://:version.:project.pages.dev/*
 /download/macos ${latest}/Kuro-macOS.dmg 302
 /download/linux ${latest}/Kuro-Linux.AppImage 302
 /download https://github.com/Kurolauncher/kuro-launcher/releases/latest 302
+/blog/all-games /blog/all-games-one-launcher/ 301
+/about / 301
 `
   );
 
@@ -279,6 +284,13 @@ https://:version.:project.pages.dev/*
   ico.writeUInt32LE(22, 18); // image data offset
   fs.writeFileSync(path.join(distDir, "favicon.ico"), Buffer.concat([ico, png]));
   console.log("Generated: favicon.ico");
+
+  // Old iOS and some crawlers ask for the precomposed name only
+  fs.copyFileSync(path.join(distDir, "apple-touch-icon.png"), path.join(distDir, "apple-touch-icon-precomposed.png"));
+
+  // Lets Chrome's private prefetch proxy preload the site from Google results
+  write(".well-known/traffic-advice", `[{"user_agent":"prefetch-proxy","fraction":1.0}]
+`);
 
   // Styled 404 page (served by both GitHub Pages and Cloudflare Pages)
   write(

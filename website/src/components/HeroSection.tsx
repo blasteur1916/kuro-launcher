@@ -12,6 +12,7 @@ import type { PaletteConfig } from "../data/kuroData";
 import { getDownloadHref, type DownloadOs } from "../data/seo";
 import { AppleIcon, WindowsIcon } from "./BrandIcons";
 import type { LightboxImage } from "./ImageLightbox";
+import { screenshotSrcSet } from "../data/images";
 
 interface HeroSectionProps {
   palette: PaletteConfig;
@@ -284,6 +285,8 @@ export function HeroSection({
           >
             <img
               src={`${import.meta.env.BASE_URL}screenshots/kuro-hero.webp`}
+              srcSet={screenshotSrcSet(`${import.meta.env.BASE_URL}screenshots/kuro-hero.webp`)}
+              sizes="(min-width: 1180px) 1056px, 92vw"
               alt="Kuro Desktop game launcher home screen with ELDEN RING artwork, favorites bar and Kuro Boost"
               width={1360}
               height={820}

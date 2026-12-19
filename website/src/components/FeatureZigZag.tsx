@@ -3,6 +3,7 @@ import type { PaletteConfig } from "../data/kuroData";
 import type { ArticleId } from "../data/kuroBlog";
 import { getArticleHref } from "../data/seo";
 import type { LightboxImage } from "./ImageLightbox";
+import { screenshotSrcSet } from "../data/images";
 
 interface FeatureZigZagProps {
   palette: PaletteConfig;
@@ -169,6 +170,8 @@ export function FeatureZigZag({
               >
                 <img
                   src={feat.screenshot}
+                  srcSet={screenshotSrcSet(feat.screenshot)}
+                  sizes="(min-width: 1280px) 600px, (min-width: 768px) 48vw, 92vw"
                   alt={feat.alt}
                   width={1360}
                   height={820}

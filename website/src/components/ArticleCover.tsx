@@ -2,6 +2,7 @@ import { Activity, Gamepad2, Gauge, LayoutGrid, RefreshCw, Sparkles, Terminal, V
 import { getArticleById, type ArticleId } from "../data/kuroBlog";
 import type { PaletteConfig } from "../data/kuroData";
 import { BrandLogo, ClipIcon, DiscordIcon, PlatformMark } from "./BrandIcons";
+import { screenshotSrcSet } from "../data/images";
 
 interface ArticleCoverProps {
   articleId: ArticleId;
@@ -28,6 +29,8 @@ export function ArticleCover({
         >
           <img
             src={article.screenshotSrc}
+            srcSet={screenshotSrcSet(article.screenshotSrc)}
+            sizes="(min-width: 780px) 740px, 92vw"
             alt={article.title}
             width={1360}
             height={820}
@@ -41,6 +44,9 @@ export function ArticleCover({
       <div className={`w-full h-full bg-[#161618] overflow-hidden ${className}`}>
         <img
           src={article.screenshotSrc}
+          srcSet={screenshotSrcSet(article.screenshotSrc)}
+          sizes="(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw"
+          loading="lazy"
           alt={article.title}
           width={1360}
           height={820}

@@ -45,4 +45,9 @@ export const HOME_FAQ: FaqItem[] = [
     answer:
       "Kuro plays the same role of gathering every store into one library, and adds built-in auto-clips, GPU instant replay, Kuro Boost, playtime stats with a monthly Wrapped and Discord Rich Presence.",
   },
+  {
+    question: "Is Kuro Launcher made by Kuro Games?",
+    answer:
+      "No. Kuro Launcher is an independent, open-source PC game launcher and is not affiliated with Kuro Games, the studio behind Wuthering Waves and Punishing: Gray Raven. To play their games, use the official Kuro Games launcher or Steam; games installed through Steam show up in Kuro Launcher with the rest of your library.",
+  },
 ];

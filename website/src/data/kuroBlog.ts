@@ -49,12 +49,12 @@ export const BLOG_ARTICLES: BlogArticle[] = [
     id: "all-games-one-launcher",
     category: "launchers",
     categoryLabel: "Guide · All launchers",
-    title: "How to put all your PC games in one launcher",
+    title: "All-in-one game launcher: every PC game in one library (free)",
     date: "Dec 13, 2026",
     dateIso: "2026-12-13",
     readTime: "5 min read",
     summary:
-      "Steam, Epic, Xbox, Battle.net, Riot, Ubisoft, EA, GOG and your own .exe games in a single library: how to set up Kuro, the free all-in-one game launcher, in a few minutes.",
+      "Steam, Epic, Xbox Game Pass, Battle.net, Riot, Ubisoft, EA, GOG and your own .exe games in one free library on Windows, macOS and Linux. Setup takes 2 minutes.",
     searchKeywords:
       "all games in one launcher all in one game launcher combine steam epic xbox game pass library unified game library pc one launcher for all games",
     mediaType: "screenshot",
@@ -625,13 +625,13 @@ Every clip and screenshot lands in Kuro's clean built-in gallery with a streamli
     id: "wrapped",
     category: "product",
     categoryLabel: "Analytics · Stats",
-    title: "Advanced Stats, Activity Heatmap & Monthly Wrapped",
+    title: "Gaming Wrapped for Steam, Battle.net & Epic: playtime stats",
     date: "Nov 24, 2026",
     dateIso: "2026-11-24",
     readTime: "3 min read",
     summary:
-      "Unify Steam playtime with live-tracked Epic, Riot, Battle.net, and local .exe sessions in an interactive heatmap and animated monthly Wrapped.",
-    searchKeywords: "stats wrapped monthly recap heatmap streaks podium playtime analytics",
+      "A monthly Wrapped for every launcher: Kuro merges Steam playtime with live-tracked Battle.net, Epic, Riot and local .exe sessions into a heatmap, streaks and an animated recap.",
+    searchKeywords: "stats wrapped monthly recap heatmap streaks podium playtime analytics battle.net wrapped steam wrapped epic games wrapped gaming wrapped playtime tracker",
     mediaType: "screenshot",
     screenshotSrc: `${import.meta.env.BASE_URL}screenshots/kuro-wrapped.webp`,
     markdown: `## Complete PC playtime tracking across every store
